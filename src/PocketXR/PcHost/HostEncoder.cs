@@ -46,19 +46,110 @@ internal sealed unsafe class HostEncoder : IDisposable
     public static string CodecName(int c) => c == CodecHevc ? "HEVC" : c == CodecAv1 ? "AV1" : "H.264";
     private static Guid Subtype(int c) => c == CodecHevc ? Hevc : c == CodecAv1 ? Av1 : H264;
 
-    /// <summary>Whether this PC's graphics card has a hardware encoder for the codec (NV12 in).</summary>
-    public static bool Available(int codec)
+    /// <summary>
+    /// Whether a graphics card has a hardware encoder for the codec (NV12 in): the card of that vendor id, or any card
+    /// when [vendorId] is 0.
+    /// </summary>
+    public static bool Available(int codec, int vendorId = 0)
     {
         MediaFactory.MFStartup(true).CheckError();
         var input = new RegisterTypeInfo { GuidMajorType = VideoMajor, GuidSubtype = Nv12 };
         var output = new RegisterTypeInfo { GuidMajorType = VideoMajor, GuidSubtype = Subtype(codec) };
         MediaFactory.MFTEnumEx(EncoderCategory, 0x4 | 0x40, input, output, out IntPtr list, out uint count);
+        int found = 0;
         if (list != IntPtr.Zero)
         {
-            for (int i = 0; i < count; i++) Marshal.Release(Marshal.ReadIntPtr(list, i * IntPtr.Size));
+            for (int i = 0; i < count; i++)
+            {
+                var activate = new IMFActivate(Marshal.ReadIntPtr(list, i * IntPtr.Size));
+                if (OnCard(activate, vendorId)) found++;
+                activate.Release();
+            }
             Marshal.FreeCoTaskMem(list);
         }
-        return count > 0;
+        return found > 0;
+    }
+
+    /// <summary>
+    /// The codecs a stream can use on this PC: those every graphics card that draws a display can encode. The host
+    /// captures and encodes on the card that draws the streamed display (see <see cref="DisplayAdapter"/>), so a codec
+    /// only another card has would not start: with the monitor on a Ryzen's graphics and an RTX beside it, the host
+    /// offered AV1 (the RTX has it), the phone chose it, and every stream failed (a tester's PC, 5 Dec 2026).
+    /// </summary>
+    public static (bool Hevc, bool Av1, string Cards) Codecs(string? displayName = null)
+    {
+        var vendors = new System.Collections.Generic.List<int>();
+        var names = new System.Collections.Generic.List<string>();
+        using IDXGIFactory1 factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+        for (uint a = 0; factory.EnumAdapters1(a, out IDXGIAdapter1? adapter).Success && adapter != null; a++)
+        {
+            using (adapter)
+            {
+                bool draws = false;
+                for (uint o = 0; !draws && adapter.EnumOutputs(o, out IDXGIOutput? output).Success && output != null; o++)
+                {
+                    using (output)
+                        draws = displayName == null || string.Equals(output.Description.DeviceName, displayName, StringComparison.OrdinalIgnoreCase);
+                }
+                var about = adapter.Description1;
+                if (!draws || (about.Flags & AdapterFlags.Software) != 0) continue;
+                if (!vendors.Contains((int)about.VendorId)) vendors.Add((int)about.VendorId);
+                names.Add(about.Description.Trim());
+            }
+        }
+        if (vendors.Count == 0) vendors.Add(0); // no card with a display found: any card's encoder, as before
+        bool hevc = true, av1 = true;
+        foreach (int v in vendors)
+        {
+            hevc &= Available(CodecHevc, v);
+            av1 &= Available(CodecAv1, v);
+        }
+        return (hevc, av1, string.Join(" and ", names));
+    }
+
+    /// <summary>
+    /// The graphics card whose outputs list the display (Windows' name, such as \\.\DISPLAY2, or "" for the main
+    /// display, the one at 0,0), or null. Desktop Duplication works only on a device made on that card, and only that
+    /// card's encoder takes that device. Before, the device was made on Windows' default card: with the monitor on a
+    /// Ryzen's graphics, NVIDIA's AV1 encoder refused that device (E_UNEXPECTED), and with Pocket XR set to the RTX in
+    /// Windows' Graphics settings, duplication was refused (DXGI_ERROR_UNSUPPORTED) and the phone showed green, the
+    /// colour of a picture never filled (a tester's PC, 5 Dec 2026).
+    /// </summary>
+    internal static IDXGIAdapter1? DisplayAdapter(string displayName)
+    {
+        using IDXGIFactory1 factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+        for (uint a = 0; factory.EnumAdapters1(a, out IDXGIAdapter1? adapter).Success && adapter != null; a++)
+        {
+            bool draws = false;
+            for (uint o = 0; !draws && adapter.EnumOutputs(o, out IDXGIOutput? output).Success && output != null; o++)
+            {
+                using (output)
+                {
+                    var d = output.Description;
+                    draws = displayName.Length > 0 ? string.Equals(d.DeviceName, displayName, StringComparison.OrdinalIgnoreCase)
+                        : d.DesktopCoordinates.Left == 0 && d.DesktopCoordinates.Top == 0;
+                }
+            }
+            if (draws) return adapter;
+            adapter.Dispose();
+        }
+        return null;
+    }
+
+    // MFT_ENUM_HARDWARE_VENDOR_ID_Attribute: "VEN_10DE" and the like on a hardware encoder.
+    private static readonly Guid HardwareVendor = new("3aecb0cc-035b-4bcc-8185-2b8d551ef3af");
+
+    /// <summary>Whether a hardware encoder belongs to the card with that vendor id (any card when 0, or when the
+    /// encoder does not say).</summary>
+    private static bool OnCard(IMFActivate activate, int vendorId)
+    {
+        if (vendorId == 0) return true;
+        string vendor;
+        try { vendor = activate.GetString(HardwareVendor); }
+        catch (SharpGenException) { return true; }
+        return !vendor.StartsWith("VEN_", StringComparison.OrdinalIgnoreCase)
+            || !int.TryParse(vendor.AsSpan(4), System.Globalization.NumberStyles.HexNumber, null, out int v)
+            || v == vendorId;
     }
 
     public readonly int Codec;
@@ -131,8 +222,27 @@ internal sealed unsafe class HostEncoder : IDisposable
         BitrateKbps = bitrateKbps;
         this.onFrame = onFrame;
         MediaFactory.MFStartup(true).CheckError();
-        D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport,
-            new[] { FeatureLevel.Level_11_1, FeatureLevel.Level_11_0 }, out ID3D11Device dev, out ID3D11DeviceContext ctx).CheckError();
+        var levels = new[] { FeatureLevel.Level_11_1, FeatureLevel.Level_11_0 };
+        var flags = DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport;
+        ID3D11Device dev;
+        ID3D11DeviceContext ctx;
+        using (IDXGIAdapter1? adapter = DisplayAdapter(this.displayName))
+        {
+            if (adapter != null)
+            {
+                var about = adapter.Description1;
+                vendorId = (int)about.VendorId;
+                AdapterName = about.Description.Trim();
+                D3D11.D3D11CreateDevice(adapter, DriverType.Unknown, flags, levels, out dev, out ctx).CheckError();
+            }
+            else
+            {
+                D3D11.D3D11CreateDevice(null, DriverType.Hardware, flags, levels, out dev, out ctx).CheckError();
+            }
+        }
+        // PXR_HOST_VENDOR (tests only): another card's vendor id in hex (10DE), to see that card's encoders left out.
+        if (int.TryParse(Environment.GetEnvironmentVariable("PXR_HOST_VENDOR"), System.Globalization.NumberStyles.HexNumber, null, out int testVendor))
+            vendorId = testVendor;
         device = dev;
         context = ctx;
         multithread = context.QueryInterface<ID3D11Multithread>();
@@ -141,22 +251,46 @@ internal sealed unsafe class HostEncoder : IDisposable
         videoContext = context.QueryInterface<ID3D11VideoContext>();
         manager = MediaFactory.MFCreateDXGIDeviceManager();
         manager.ResetDevice(device).CheckError();
-        for (int i = 0; i < nv12.Length; i++)
+        var nv12Desc = new Texture2DDescription
         {
-            nv12[i] = device.CreateTexture2D(new Texture2DDescription
+            Width = (uint)Width,
+            Height = (uint)Height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = Format.NV12,
+            SampleDescription = new SampleDescription(1, 0),
+            Usage = ResourceUsage.Default,
+            // The video encoder flag lets the encoder read it where it is, with no copy (D3D11_BIND_VIDEO_ENCODER).
+            BindFlags = BindFlags.RenderTarget | BindFlags.ShaderResource | (BindFlags)0x400,
+        };
+        // Black (Y 16, Cb and Cr 128) until the first picture comes: an unfilled NV12 picture is all zeros, which the
+        // phone shows as solid green.
+        byte[] black = new byte[Width * Height * 3 / 2];
+        Array.Fill(black, (byte)16, 0, Width * Height);
+        Array.Fill(black, (byte)128, Width * Height, Width * Height / 2);
+        bool blackTaken = true;
+        fixed (byte* p = black)
+        {
+            for (int i = 0; i < nv12.Length; i++)
             {
-                Width = (uint)Width,
-                Height = (uint)Height,
-                MipLevels = 1,
-                ArraySize = 1,
-                Format = Format.NV12,
-                SampleDescription = new SampleDescription(1, 0),
-                Usage = ResourceUsage.Default,
-                // The video encoder flag lets the encoder read it where it is, with no copy (D3D11_BIND_VIDEO_ENCODER).
-                BindFlags = BindFlags.RenderTarget | BindFlags.ShaderResource | (BindFlags)0x400,
-            });
+                if (blackTaken)
+                {
+                    try { nv12[i] = device.CreateTexture2D(nv12Desc, new SubresourceData((IntPtr)p, (uint)Width)); continue; }
+                    catch (SharpGenException) { blackTaken = false; }
+                }
+                nv12[i] = device.CreateTexture2D(nv12Desc);
+            }
         }
+        if (!blackTaken) Log.P("host: the graphics card would not start the stream's pictures black");
     }
+
+    /// <summary>The graphics card the stream is captured and encoded on (empty when Windows chose it).</summary>
+    public string AdapterName { get; } = "";
+    private readonly int vendorId;
+
+    /// <summary>Called once when the display cannot be captured at all, with the reason for the log.</summary>
+    public Action<string>? Failed;
+    private bool failedSaid;
 
     public void Start()
     {
@@ -184,6 +318,14 @@ internal sealed unsafe class HostEncoder : IDisposable
                 var activate = new IMFActivate(Marshal.ReadIntPtr(list, i * IntPtr.Size));
                 string name = "";
                 try { name = activate.GetString(FriendlyName); } catch (SharpGenException) { }
+                if (!OnCard(activate, vendorId))
+                {
+                    // Another card's encoder does not take this card's device (NVIDIA's AV1 encoder refused a Ryzen's
+                    // graphics with E_UNEXPECTED, 5 Dec 2026).
+                    Log.P($"host: encoder {name} is on another graphics card than {AdapterName}: not used");
+                    activate.Release();
+                    continue;
+                }
                 try
                 {
                     var t = activate.ActivateObject<IMFTransform>();
@@ -204,7 +346,9 @@ internal sealed unsafe class HostEncoder : IDisposable
         {
             if (list != IntPtr.Zero) Marshal.FreeCoTaskMem(list);
         }
-        if (encoder == null) throw new InvalidOperationException($"this PC's graphics card has no {CodecName(Codec)} encoder that took the stream");
+        if (encoder == null) throw new InvalidOperationException(AdapterName.Length > 0
+            ? $"{AdapterName}, which draws the display, has no {CodecName(Codec)} encoder that took the stream"
+            : $"this PC's graphics card has no {CodecName(Codec)} encoder that took the stream");
         events = encoder.QueryInterface<IMFMediaEventGenerator>();
         encoder.ProcessMessage(TMessageType.MessageNotifyBeginStreaming, UIntPtr.Zero);
         encoder.ProcessMessage(TMessageType.MessageNotifyStartOfStream, UIntPtr.Zero);
@@ -587,6 +731,18 @@ internal sealed unsafe class HostEncoder : IDisposable
                         dup.ReleaseFrame();
                     }
                 }
+            }
+            catch (SharpGenException e) when (!stopping && e.ResultCode.Code == Vortice.DXGI.ResultCode.Unsupported.Code)
+            {
+                // Desktop Duplication is refused for good when Windows runs Pocket XR on another graphics card than
+                // the one the display is plugged into (Windows' Graphics settings set Pocket XR to an RTX, the monitor
+                // on a Ryzen's graphics: 5 Dec 2026). Retrying sent black, or before, green, for as long as it ran.
+                Log.P($"host: capture: {e.Message.Trim()}");
+                string why = "this display cannot be captured from the graphics card Windows runs Pocket XR on" +
+                    " (Windows' Graphics settings: set Pocket XR to Let Windows decide)";
+                Error = why;
+                if (!failedSaid) { failedSaid = true; Failed?.Invoke(why); }
+                return;
             }
             catch (Exception e) when (!stopping)
             {
