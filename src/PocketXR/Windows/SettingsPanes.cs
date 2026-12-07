@@ -129,6 +129,13 @@ public static class SettingsPanes
             "Where your PC's own screen sits next to the floating screens, for the pointer: going off that edge of them reaches it. Below suits a laptop under the glasses' screens.",
             new Segmented(b, "This PC's screen", sides.Select(x => x.Title()).ToList(), () => Array.IndexOf(sides, store.S.PcSide),
                 i => store.Update(s => s.PcSide = sides[i])));
+        // As on the Mac (0.5.17): the PC's own screen as one more screen in the Space. Windows has a side for this PC's
+        // screen (the row above), so the words say where it is put.
+        var ownRow = SettingsParts.ToggleRow(b, "This PC's screen in the glasses",
+            "One more screen beside the others (on their left, or on their right when this PC's screen is set to Right above), "
+                + "showing your PC's own screen as it is, so you can read it in the glasses without moving apps over. "
+                + "Takes effect at once. Not yet tried with glasses.",
+            () => store.S.OwnScreenInGlasses, v => store.Update(s => s.OwnScreenInGlasses = v));
         // Up to three switches sit at the row's right, as before; four to six go under its words, where they fit.
         var portraitBeside = new Border();
         var portraitUnder = new Border { Margin = new Thickness(Theme.Inset, 0, Theme.Inset, 12) };
@@ -175,6 +182,7 @@ public static class SettingsPanes
             restartLine, restart,
             Kit.Divider(), portraitRow,
             Kit.Divider(), sideRow,
+            Kit.Divider(), ownRow,
             Kit.Divider(), mainRow,
             // "Sharper text" (twice the pixels on each screen) is the Mac's; the Windows app does not do it yet, so
             // the switch is left out rather than shown doing nothing.

@@ -435,6 +435,10 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public double? ReadabilityBeforeWidthDeg;
     public List<double>? ReadabilityBeforeScreenYawDeg;
     public List<double>? ReadabilityBeforeScreenPitchDeg;
+    /// <summary>The PC's own screen as one more screen in the glasses, beside the floating screens: a copy of it, as
+    /// Windows' Duplicate would show, so it can be read in the glasses without moving apps over. Off by default. As on
+    /// the Mac (0.5.17, asked for there by a far-sighted user with an XREAL Aura on a MacBook Pro). Takes effect at once.</summary>
+    public bool OwnScreenInGlasses = false;
     /// <summary>The PC helper as its own program has been moved over to the app once (Windows).</summary>
     public bool PhoneHelperMovedOver = false;
 
@@ -626,6 +630,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         ReadabilityBeforeWidthDeg = other.ReadabilityBeforeWidthDeg;
         ReadabilityBeforeScreenYawDeg = other.ReadabilityBeforeScreenYawDeg != null ? new List<double>(other.ReadabilityBeforeScreenYawDeg) : null;
         ReadabilityBeforeScreenPitchDeg = other.ReadabilityBeforeScreenPitchDeg != null ? new List<double>(other.ReadabilityBeforeScreenPitchDeg) : null;
+        OwnScreenInGlasses = other.OwnScreenInGlasses;
     }
 
     public bool Equals(SpaceSettings? other)
@@ -651,6 +656,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             && ReadabilityBeforeWidthDeg == other.ReadabilityBeforeWidthDeg
             && SpaceSettingsJson.SameList(ReadabilityBeforeScreenYawDeg, other.ReadabilityBeforeScreenYawDeg)
             && SpaceSettingsJson.SameList(ReadabilityBeforeScreenPitchDeg, other.ReadabilityBeforeScreenPitchDeg)
+            && OwnScreenInGlasses == other.OwnScreenInGlasses
             && PhoneHelperMovedOver == other.PhoneHelperMovedOver;
     }
 
@@ -739,6 +745,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             ("grabKeys", x => x.WriteBooleanValue(GrabKeys)),
             ("phoneStreamsPc", x => x.WriteBooleanValue(PhoneStreamsPc)),
             ("readability", x => x.WriteBooleanValue(Readability)),
+            ("ownScreenInGlasses", x => x.WriteBooleanValue(OwnScreenInGlasses)),
             ("phoneHelperMovedOver", x => x.WriteBooleanValue(PhoneHelperMovedOver)),
         };
         // What Readability changed, only while it is on.
@@ -820,6 +827,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         if (SpaceSettingsJson.Has(c, "readabilityBeforeWidthDeg", out v)) s.ReadabilityBeforeWidthDeg = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "readabilityBeforeScreenYawDeg", out v)) s.ReadabilityBeforeScreenYawDeg = SpaceSettingsJson.Doubles(v);
         if (SpaceSettingsJson.Has(c, "readabilityBeforeScreenPitchDeg", out v)) s.ReadabilityBeforeScreenPitchDeg = SpaceSettingsJson.Doubles(v);
+        if (SpaceSettingsJson.Has(c, "ownScreenInGlasses", out v)) s.OwnScreenInGlasses = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "phoneHelperMovedOver", out v)) s.PhoneHelperMovedOver = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "pinnedApps", out v))
         {

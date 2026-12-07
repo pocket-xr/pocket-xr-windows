@@ -15,7 +15,7 @@ namespace PocketXR.Render;
 
 /// <summary>
 /// The renderer and the capture run from a terminal, with no glasses:
-/// --render-space OUT.png [--sbs] [--curve X] [--screens N] [--yaw D] [--pitch D] [--layout row|mainSide|stacked|theater]
+/// --render-space OUT.png [--sbs] [--curve X] [--screens N] [--yaw D] [--pitch D] [--layout row|mainSide|stacked|theater] [--own]
 /// draws the Space with made-up test pictures into a PNG, and --capture-test SECONDS counts this PC's displays'
 /// pictures a second (numbers only: nothing that is on a screen is saved or printed).
 /// </summary>
@@ -29,10 +29,13 @@ public static class RenderTools
     /// right, so a flipped or mirrored picture shows at once. Also taken: --focus N (the lit screen, 1 is the
     /// first), --blank N (that screen has no picture yet), --fade off|soft|wide, --mono, --width DEGREES,
     /// --glow 0..1, --brightness 0.3..1. --yaw and --pitch turn the head: left and up are positive.
+    /// --own adds this PC's own screen as "This PC's screen in the glasses" does (OwnScreenPanel): one more screen,
+    /// 16:10 and marked P to tell it from the floating ones, on the side --pc-side left|below|right|above gives.
     /// </summary>
     public static int RenderSpace(string outPath, string[] options)
     {
-        bool sbs = false, mono = false;
+        bool sbs = false, mono = false, own = false;
+        PcSide side = PcSide.Left;
         double curve = 0, yaw = 0, pitch = 0, widthDeg = SpaceLayout.DefaultWidthDeg, glow = 1, brightness = 1;
         int screens = 3;
         int? focus = null, blank = null;
@@ -47,6 +50,8 @@ public static class RenderTools
             {
                 case "--sbs": sbs = true; break;
                 case "--mono": mono = true; break;
+                case "--own": own = true; break;
+                case "--pc-side": side = PcSideExt.FromRaw(Next()); break;
                 case "--curve": curve = Number(); break;
                 case "--screens": screens = (int)Number(); break;
                 case "--yaw": yaw = Number(); break;
@@ -72,7 +77,11 @@ public static class RenderTools
         using var renderer = new Renderer(gpu);
         var aspects = new double[screens];
         Array.Fill(aspects, 16.0 / 9.0);
-        PanelPlacement[] placements = SpaceLayout.Arrange(layout, aspects, widthDeg, SpaceLayout.DefaultDistance, curve);
+        // --own: laid out and put back in the screens' order as the app does it, the PC's screen after the floating ones.
+        const int ownWidth = 1920, ownHeight = 1200;
+        double? ownAspect = own ? (double)ownWidth / ownHeight : null;
+        PanelPlacement[] placements = OwnScreenPanel.OwnLast(
+            SpaceLayout.Arrange(layout, OwnScreenPanel.Aspects(aspects, ownAspect, side), widthDeg, SpaceLayout.DefaultDistance, curve), own, side);
         var textures = new List<ID3D11Texture2D>();
         var views = new List<ID3D11ShaderResourceView>();
         var panels = new List<(PanelPlacement Placement, ID3D11ShaderResourceView? Texture)>();
@@ -85,7 +94,9 @@ public static class RenderTools
                     panels.Add((placements[i], null));
                     continue;
                 }
-                ID3D11Texture2D t = MakeTexture(gpu, TestPattern(i + 1, 1920, 1080), 1920, 1080);
+                bool pc = own && i == screens;
+                ID3D11Texture2D t = pc ? MakeTexture(gpu, TestPattern(i + 1, ownWidth, ownHeight, 'P'), ownWidth, ownHeight)
+                    : MakeTexture(gpu, TestPattern(i + 1, 1920, 1080), 1920, 1080);
                 textures.Add(t);
                 ID3D11ShaderResourceView v = gpu.Device.CreateShaderResourceView(t);
                 views.Add(v);
@@ -98,13 +109,13 @@ public static class RenderTools
 
             bool twoEyes = !mono && GlassesOptics.IsSideBySide(width, height);
             Console.WriteLine(FormattableString.Invariant(
-                $"{outPath}: {width}x{height}, {(twoEyes ? "two eyes side by side" : "one picture")}, {screens} screen(s), layout {layout.RawValue()}, curve {curve}, head yaw {yaw} pitch {pitch}, on {gpu.AdapterName}"));
+                $"{outPath}: {width}x{height}, {(twoEyes ? "two eyes side by side" : "one picture")}, {screens} screen(s){(own ? $" and this PC's screen ({side.Title().ToLowerInvariant()})" : "")}, layout {layout.RawValue()}, curve {curve}, head yaw {yaw} pitch {pitch}, on {gpu.AdapterName}"));
             // Where each screen's middle should be in the picture, worked out apart from the graphics card.
             int eyeWidth = twoEyes ? width / 2 : width;
             for (int i = 0; i < placements.Length; i++)
             {
                 PanelPlacement p = placements[i];
-                string line = FormattableString.Invariant($"  screen {i + 1}: yaw {p.YawDeg:0.##} pitch {p.PitchDeg:0.##} width {p.WidthDeg:0.##} deg, {p.Distance:0.##} m");
+                string line = FormattableString.Invariant($"  {(own && i == screens ? "this PC's screen" : $"screen {i + 1}")}: yaw {p.YawDeg:0.##} pitch {p.PitchDeg:0.##} width {p.WidthDeg:0.##} deg, {p.Distance:0.##} m");
                 for (int eye = 0; eye < (twoEyes ? 2 : 1); eye++)
                 {
                     double eyeX = twoEyes ? (eye == 0 ? -look.Ipd / 2 : look.Ipd / 2) : 0;
@@ -195,18 +206,21 @@ public static class RenderTools
         ['5'] = new[] { "#####", "#....", "####.", "....#", "....#", "#...#", ".###." },
         ['6'] = new[] { "..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###." },
         ['F'] = new[] { "#####", "#....", "#....", "####.", "#....", "#....", "#...." },
+        ['P'] = new[] { "####.", "#...#", "#...#", "####.", "#....", "#....", "#...." },
     };
 
     /// <summary>
     /// Screen [number]'s made-up picture, blue, green, red, alpha: a grid on the screen's own colour (1 blue, 2
     /// green, 3 red-brown, 4 purple, 5 teal, 6 olive), a light border, its number in the middle, a red square with a white F at the top left
-    /// and a green square at the top right.
+    /// and a green square at the top right. With [mark] (P: this PC's own screen) that letter stands in the middle in
+    /// place of the number, on grey.
     /// </summary>
-    internal static byte[] TestPattern(int number, int width, int height)
+    internal static byte[] TestPattern(int number, int width, int height, char? mark = null)
     {
         var p = new byte[width * height * 4];
-        (byte R, byte G, byte B) ground = number switch
+        (byte R, byte G, byte B) ground = (mark != null ? 0 : number) switch
         {
+            0 => (0x48, 0x4C, 0x58),
             1 => (0x20, 0x40, 0x78),
             2 => (0x1C, 0x60, 0x40),
             4 => (0x5A, 0x30, 0x78),
@@ -248,7 +262,7 @@ public static class RenderTools
         Glyph('F', 50, 30, 20, 0xFF, 0xFF, 0xFF);
         Fill(width - 120, 0, 120, 120, 0x30, 0xD0, 0x50);
         int cell = height / 14;
-        Glyph((char)('0' + Math.Clamp(number, 1, ScreenCount.Max)), (width - 5 * cell) / 2, (height - 7 * cell) / 2, cell, 0xFF, 0xFF, 0xFF);
+        Glyph(mark ?? (char)('0' + Math.Clamp(number, 1, ScreenCount.Max)), (width - 5 * cell) / 2, (height - 7 * cell) / 2, cell, 0xFF, 0xFF, 0xFF);
         return p;
     }
 

@@ -153,6 +153,9 @@ public sealed class AppState
     public bool NeedsRestart;
     /// <summary>The screens as they are drawn now: where each sits in the Space (moved by hand included).</summary>
     public IReadOnlyList<PanelPlacement> Panels = Array.Empty<PanelPlacement>();
+    /// <summary>"This PC's screen in the glasses" is showing: the last of Panels is the PC's own screen, after the
+    /// floating screens.</summary>
+    public bool OwnScreenInSpace;
     /// <summary>The glasses' view: each eye's field of view up and down, degrees, and its width over its height.</summary>
     public double ViewFovYDeg = 38.0;
     public double ViewAspect = 16.0 / 9;

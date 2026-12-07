@@ -574,7 +574,10 @@ public static class ControlPanel
                 }
                 if (r.Width > 16 && r.Height > 14)
                 {
-                    var number = Draw.Text((i + 1).ToString(CultureInfo.InvariantCulture), 12, lit || held ? Theme.Ink : Theme.Ink2, FontWeights.Medium, dip);
+                    // The floating screens by their numbers; this PC's own screen, the one after them when it is shown
+                    // in the glasses, by its name.
+                    bool own = state.OwnScreenInSpace && i == state.Panels.Count - 1;
+                    var number = Draw.Text(own ? "PC" : (i + 1).ToString(CultureInfo.InvariantCulture), 12, lit || held ? Theme.Ink : Theme.Ink2, FontWeights.Medium, dip);
                     dc.DrawText(number, new Point(r.X + (r.Width - number.Width) / 2, r.Y + (r.Height - number.Height) / 2));
                 }
             }

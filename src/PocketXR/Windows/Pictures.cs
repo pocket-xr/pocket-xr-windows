@@ -41,9 +41,11 @@ public static class Pictures
         if (glasses && screens > 0)
         {
             state.Panels = Placements(store.S, screens, steady);
+            // "This PC's screen in the glasses": the made-up PC's screen is the screen after the floating ones.
+            state.OwnScreenInSpace = store.S.OwnScreenInGlasses;
             var tiles = new List<DisplayTile> { new(-1, "This PC", new Rect(0, 0, 1920, 1080)) };
             var sizes = Enumerable.Repeat((Width: 1920, Height: 1080), screens).ToList();
-            var origins = DisplayGrid.Origins(state.Panels.ToList(), sizes);
+            var origins = DisplayGrid.Origins(state.Panels.Take(screens).ToList(), sizes);
             for (int i = 0; i < screens; i++)
                 tiles.Add(new DisplayTile(i, $"Screen {i + 1}", new Rect(1920 + origins[i].X, origins[i].Y, 1920, 1080)));
             state.DisplayTiles = tiles;
@@ -54,16 +56,19 @@ public static class Pictures
     /// <summary>Where the screens sit for these settings, as the controller works it out.</summary>
     public static List<PanelPlacement> Placements(SpaceSettings s, int screens, bool steady)
     {
-        var aspects = Enumerable.Repeat(16.0 / 9, screens).ToList();
+        // With "This PC's screen in the glasses" on, the PC's own screen (16:9 here) is one more, kept last.
+        double? own = s.OwnScreenInGlasses ? 16.0 / 9 : null;
+        List<double> aspects = OwnScreenPanel.Aspects(Enumerable.Repeat(16.0 / 9, screens).ToList(), own, s.PcSide);
         if (steady)
         {
             const double fov = 12;
             double gap = s.SteadyGapDeg;
             double hfov = 2 * Math.Atan(Math.Tan(fov * Math.PI / 360) * (32.0 / 9)) * 180 / Math.PI;
-            double each = Math.Max(2, (hfov * 0.96 - gap * (screens - 1)) / screens * s.SteadyZoom);
-            return SpaceLayout.Row(aspects, each, SpaceLayout.DefaultDistance, gap).ToList();
+            int n = aspects.Count;
+            double each = Math.Max(2, (hfov * 0.96 - gap * (n - 1)) / n * s.SteadyZoom);
+            return OwnScreenPanel.OwnLast(SpaceLayout.Row(aspects, each, SpaceLayout.DefaultDistance, gap), own != null, s.PcSide).ToList();
         }
-        var panels = SpaceLayout.Arrange(s.Layout, aspects, s.WidthDeg, s.Distance, s.Curve).ToList();
+        var panels = OwnScreenPanel.OwnLast(SpaceLayout.Arrange(s.Layout, aspects, s.WidthDeg, s.Distance, s.Curve), own != null, s.PcSide).ToList();
         for (int i = 0; i < panels.Count; i++)
         {
             PanelPlacement p = panels[i];
@@ -141,6 +146,11 @@ public static class Pictures
             s.Layout = ArrangeLayout.Stacked;
         });
         One("control-panel-4b-six-screens.png", six, State(six, glasses: true, screens: 6, pointerOn: 4));
+
+        // This PC's screen in the glasses: two floating screens and the PC's own, on their left.
+        var own = new SettingsStore(persist: false);
+        own.Update(s => s.OwnScreenInGlasses = true);
+        One("control-panel-4c-own-screen.png", own, State(own, glasses: true, screens: 2, pointerOn: 0));
 
         var steady = new SettingsStore(persist: false);
         One("control-panel-5-steady.png", steady, State(steady, glasses: true, screens: 2, steady: true));

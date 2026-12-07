@@ -60,6 +60,9 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     private DisplayInfo? glassesDisplay;
     /// <summary>The PC's own screen when it is what the glasses show (no floating screens), else null.</summary>
     private DisplayInfo? mirrored;
+    /// <summary>"This PC's screen in the glasses": the PC's own screen while it is shown as the screen after the
+    /// floating ones (OwnScreenPanel), else null.</summary>
+    private DisplayInfo? ownShown;
     private DispatcherTimer? arrangeTimer;
     /// <summary>Windows shows the same desktop on the glasses as on another screen (Duplicate).</summary>
     private bool glassesMirrored;
@@ -287,6 +290,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             picture = null;
             glassesDisplay = null;
             mirrored = null;
+            SetOwnShown(null, "the glasses' display is gone");
             State.ShowingOwnScreen = false;
             State.DisplayText = null;
             // With no glasses the floating screens cannot be seen, so they go, and Windows moves their windows back to
@@ -308,21 +312,28 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             RefreshFloating(all);
             if (!FloatingLost())
             {
-                // A floating screen turned, or another size, while the glasses' display stayed put (Portrait turned
-                // off, or a change in Windows' Settings): the Space is laid out again from what Windows has now. Before
-                // 0.4.10 only a move of the glasses' display did this, so a tester's screen stayed tall after Portrait
-                // was turned off, and wide when it was turned on again (Pierre Zammit, 0.4.9).
-                string after = FloatingShapes();
-                if (after != before)
+                // This PC's screen in the glasses: the same display as before keeps its capture (which follows a new
+                // size by itself); another one, or none now, and the picture is made again further down.
+                DisplayInfo? ownNow = OwnWanted(all);
+                if (string.Equals(ownNow?.GdiName, ownShown?.GdiName, StringComparison.OrdinalIgnoreCase))
                 {
-                    Log.P($"floating screens: Windows has them {after} now (they were {before}); the Space follows");
-                    Recompute();
-                    ArrangeSoon();
+                    ownShown = ownNow;
+                    // A floating screen turned, or another size, while the glasses' display stayed put (Portrait turned
+                    // off, or a change in Windows' Settings): the Space is laid out again from what Windows has now. Before
+                    // 0.4.10 only a move of the glasses' display did this, so a tester's screen stayed tall after Portrait
+                    // was turned off, and wide when it was turned on again (Pierre Zammit, 0.4.9).
+                    string after = FloatingShapes();
+                    if (after != before)
+                    {
+                        Log.P($"floating screens: Windows has them {after} now (they were {before}); the Space follows");
+                        Recompute();
+                        ArrangeSoon();
+                    }
+                    return;
                 }
-                return;
             }
-            // Floating screens went while the glasses stayed (their driver took them away): they are made again,
-            // and the picture with them.
+            // Floating screens went while the glasses stayed (their driver took them away), or this PC's own screen
+            // came, went or is another display now: the picture is made again.
             picture.Dispose();
             picture = null;
         }
@@ -347,6 +358,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         mirrored = floating.Count == 0 && Displays.Own(all) is DisplayInfo own ? own : null;
         State.ShowingOwnScreen = mirrored != null;
         if (mirrored != null) Log.P($"glasses picture: no floating screens, so the PC's own screen is shown: {mirrored}");
+        // "This PC's screen in the glasses": with floating screens, the PC's own screen is one more panel after them.
+        SetOwnShown(OwnWanted(all), Store.S.OwnScreenInGlasses ? (floating.Count == 0 ? "no floating screens" : "no screen of the PC's own found") : "turned off");
         // 0.4.15: the glasses are this PC's only screen and there is nothing to show in them yet (no floating screens):
         // the Space is not drawn, so Windows' desktop stays on the glasses, and the virtual display driver is offered.
         // Once the driver is there (LookForDriver) the floating screens are made, one of them becomes Windows' main
@@ -375,7 +388,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             UpdateStatus();
             return;
         }
-        List<DisplayInfo> sources = floating.Count > 0 ? floating : mirrored != null ? new List<DisplayInfo> { mirrored } : new();
+        List<DisplayInfo> sources = Shown;
         try
         {
             picture = new Render.GlassesPicture(screen, sources, Frame);
@@ -402,8 +415,29 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         return all.Find(d => d.GdiName.EndsWith("DISPLAY" + standIn, StringComparison.OrdinalIgnoreCase) && !d.Primary);
     }
 
-    /// <summary>The floating screens' names and sizes as last read, for telling a change.</summary>
-    private string FloatingShapes() => floating.Count == 0 ? "none" : string.Join(", ", floating.Select(d => $"{d.GdiName} {d.Width}x{d.Height}"));
+    /// <summary>The floating screens' names and sizes as last read, for telling a change; with this PC's own screen
+    /// when it is shown beside them.</summary>
+    private string FloatingShapes() => (floating.Count == 0 ? "none" : string.Join(", ", floating.Select(d => $"{d.GdiName} {d.Width}x{d.Height}")))
+        + (ownShown is DisplayInfo own ? $", and this PC's screen {own.GdiName} {own.Width}x{own.Height}" : "");
+
+    /// <summary>
+    /// The PC's own screen, when Settings ask for it in the glasses and there are floating screens to put it beside:
+    /// the main one if it is a real monitor, else the first real one (Displays.Own). Null with no floating screens
+    /// (the glasses show the PC's screen by itself then), in a stand-in test, and when the glasses are this PC's only
+    /// screen.
+    /// </summary>
+    private DisplayInfo? OwnWanted(List<DisplayInfo> all) =>
+        Store.S.OwnScreenInGlasses && standIn == null && floating.Count > 0 ? Displays.Own(all) : null;
+
+    /// <summary>Which display is shown as this PC's screen in the glasses now; said in the log when it changes.</summary>
+    private void SetOwnShown(DisplayInfo? now, string whyNot)
+    {
+        if (now != null && !string.Equals(now.GdiName, ownShown?.GdiName, StringComparison.OrdinalIgnoreCase))
+            Log.P($"this PC's screen in the glasses: on, {now}");
+        else if (now == null && ownShown != null)
+            Log.P($"this PC's screen in the glasses: off ({whyNot})");
+        ownShown = now;
+    }
 
     /// <summary>Which of Windows' displays are Pocket XR's floating screens now, in their own order.</summary>
     private void RefreshFloating(List<DisplayInfo> all)
@@ -607,6 +641,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         displays?.Dispose();
         displays = null;
         floating = new();
+        SetOwnShown(null, "no floating screens");
         State.VirtualScreens = 0;
         State.Capturing = 0;
     }
@@ -821,9 +856,14 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             ApplyTextSize();
             phoneHost?.ScreensLookChanged();
         }
-        if ((old.Screens != now.Screens || old.Readability != now.Readability) && glassesDisplay != null && standIn == null)
+        bool screensChanged = old.Screens != now.Screens || old.Readability != now.Readability;
+        // This PC's screen in the glasses: its capture is part of the glasses' picture, which is made again with or
+        // without it. Only beside floating screens: with none, the glasses show the PC's screen already.
+        bool ownChanged = old.OwnScreenInGlasses != now.OwnScreenInGlasses;
+        if (ownChanged) Log.P($"this PC's screen in the glasses: turned {(now.OwnScreenInGlasses ? "on" : "off")}");
+        if ((screensChanged || (ownChanged && floating.Count > 0)) && glassesDisplay != null && standIn == null)
         {
-            Log.P($"screens: {now.Screens}");
+            if (screensChanged) Log.P($"screens: {now.Screens}");
             picture?.Dispose();
             picture = null;
             glassesDisplay = null;
@@ -927,6 +967,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         Recompute();
         PanelPlacement[] panels;
         lock (frameGate) panels = placements;
+        // The floating screens' own places: without this PC's screen, which comes after them when it is shown.
+        if (panels.Length > floating.Count) panels = panels[..floating.Count];
         var sizes = floating.Select(d => (Width: d.Width, Height: d.Height)).ToList();
         (int X, int Y)[] origins = DisplayGrid.Origins(State.Steady ? Array.Empty<PanelPlacement>() : panels, sizes);
         DisplayInfo? glasses = Displays.Glasses(all);
@@ -956,9 +998,13 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         SpaceSettings s = Store.S;
         List<DisplayInfo> shownScreens = floating.Count > 0 ? floating : mirrored != null ? new List<DisplayInfo> { mirrored } : new();
         int count = shownScreens.Count > 0 ? shownScreens.Count : s.Screens;
-        var aspects = new List<double>();
+        var screenAspects = new List<double>();
         for (int i = 0; i < count; i++)
-            aspects.Add(i < shownScreens.Count ? (double)shownScreens[i].Width / Math.Max(shownScreens[i].Height, 1) : 16.0 / 9);
+            screenAspects.Add(i < shownScreens.Count ? (double)shownScreens[i].Width / Math.Max(shownScreens[i].Height, 1) : 16.0 / 9);
+        // This PC's screen in the glasses: laid out first (on the left, where Windows has it at first) or, with this
+        // PC's screen set to the right of the floating screens, after them; kept last either way (OwnScreenPanel).
+        double? own = floating.Count > 0 && ownShown is DisplayInfo pc ? (double)pc.Width / Math.Max(pc.Height, 1) : null;
+        List<double> aspects = OwnScreenPanel.Aspects(screenAspects, own, s.PcSide);
         double fov = GlassesOptics.FovYDeg(glasses);
         double wholeAspect = glassesDisplay != null ? (double)glassesDisplay.Width / Math.Max(glassesDisplay.Height, 1) : 16.0 / 9;
         PanelPlacement[] placed;
@@ -972,11 +1018,11 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             double gap = s.SteadyGapDeg;
             // Bigger and smaller in Steady mode: the row drawn larger or smaller on the glasses' picture.
             double each = Math.Max(2, (hfov * 0.96 - gap * (n - 1)) / n * s.SteadyZoom);
-            placed = SpaceLayout.Row(aspects, each, SpaceLayout.DefaultDistance, gap);
+            placed = OwnScreenPanel.OwnLast(SpaceLayout.Row(aspects, each, SpaceLayout.DefaultDistance, gap), own != null, s.PcSide);
         }
         else
         {
-            placed = SpaceLayout.Arrange(s.Layout, aspects, s.WidthDeg, s.Distance, s.Curve);
+            placed = OwnScreenPanel.OwnLast(SpaceLayout.Arrange(s.Layout, aspects, s.WidthDeg, s.Distance, s.Curve), own != null, s.PcSide);
             // Moved by hand: the whole Space turned about the head.
             for (int i = 0; i < placed.Length; i++)
             {
@@ -998,17 +1044,18 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             frameHeadScroll = s.HeadScroll && s.HeadTracking;
         }
         State.Panels = placed.ToArray();
+        State.OwnScreenInSpace = own != null;
         State.ViewFovYDeg = fov;
         State.ViewAspect = !State.Steady && wholeAspect >= 3.2 ? wholeAspect / 2 : wholeAspect;
         SetScrollRange();
         State.Notify();
     }
 
-    /// <summary>Head scroll slides the row no further than its first and last screens.</summary>
+    /// <summary>Head scroll slides the row no further than its leftmost and rightmost screens (the first and the last,
+    /// until this PC's screen is shown: it is kept last and sits on the left).</summary>
     private void SetScrollRange()
     {
-        PanelPlacement[] p = placements;
-        if (p.Length > 0) headPose?.SetScrollRange(p[0].YawDeg, p[^1].YawDeg);
+        if (OwnScreenPanel.YawRange(placements) is (double low, double high)) headPose?.SetScrollRange(low, high);
     }
 
     /// <summary>Head scroll in Steady mode starts from "looking at the middle" again.</summary>
@@ -1054,7 +1101,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             pose.DrawPose(Now, framePeriod, options);
             (double yaw, double pitch) = pose.YawPitchDeg;
             double delta = steadyScroll.Step(-yaw, pitch, framePeriod) * SteadyScrollScale;
-            double low = Math.Min(shown[0].YawDeg, shown[^1].YawDeg), high = Math.Max(shown[0].YawDeg, shown[^1].YawDeg);
+            (double low, double high) = OwnScreenPanel.YawRange(shown) ?? (0, 0);
             steadyScrollYaw = HeadScroll.Clamp(steadyScrollYaw, delta, low, high);
             if (steadyScrollYaw != 0)
                 for (int i = 0; i < shown.Length; i++) shown[i].YawDeg += steadyScrollYaw;
@@ -1174,8 +1221,10 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     private void PointerToLookedScreen()
     {
         if (headPose is not HeadPose pose || State.Steady) return;
-        if (LookTarget.Hit(HeadQuat(pose), placements) is (int index, double u, double v) && index < floating.Count)
-            Pointer.MoveTo(floating[index], u, v);
+        if (LookTarget.Hit(HeadQuat(pose), placements) is not (int index, double u, double v)) return;
+        if (index < floating.Count) Pointer.MoveTo(floating[index], u, v);
+        // This PC's screen in the glasses, the screen after the floating ones: looked at, the pointer goes to it too.
+        else if (index == floating.Count && ownShown is DisplayInfo own) Pointer.MoveTo(own, u, v);
     }
 
     /// <summary>Every display as Windows has it now, for the control panel's map.</summary>
@@ -1467,9 +1516,17 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         return true;
     }
 
-    /// <summary>The screens drawn in the glasses, in the panels' order: the floating screens, or the PC's own screen
-    /// when there are none (no virtual display driver, or a stand-in test).</summary>
-    private List<DisplayInfo> Shown => floating.Count > 0 ? floating : mirrored is DisplayInfo own ? new List<DisplayInfo> { own } : new();
+    /// <summary>The screens drawn in the glasses, in the panels' order: the floating screens (and after them this PC's
+    /// own screen, when Settings put it in the glasses), or the PC's own screen when there are none (no virtual display
+    /// driver, or a stand-in test).</summary>
+    private List<DisplayInfo> Shown
+    {
+        get
+        {
+            if (floating.Count == 0) return mirrored is DisplayInfo only ? new List<DisplayInfo> { only } : new();
+            return ownShown is DisplayInfo own ? new List<DisplayInfo>(floating) { own } : floating;
+        }
+    }
 
     public bool PlacePointer(double u, double v)
     {

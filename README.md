@@ -53,6 +53,11 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
 - **This PC's screen** (Settings, Space: Left, Below, Right, Above): where your PC's own screen sits next to the
   floating screens on the desktop, for the pointer. Below suits a laptop under the glasses' screens. Checked by sums;
   not yet with glasses.
+- **This PC's screen in the glasses** (Settings, Space; off by default), as on the Mac: one more screen beside the
+  floating ones, showing your PC's own screen as it is, so it can be read in the glasses without moving apps over. It
+  sits on their left, or on their right when This PC's screen is set to Right. The floating screens keep their
+  numbers and their places on the desktop. Checked by sums, and drawn off screen from two real monitors (one standing
+  in for a floating screen); not yet with a virtual display driver or with glasses.
 - **Win+Shift+S on a floating screen**: Windows' still snipping overlay covered the glasses' display too, so the glasses
   showed a still picture; Pocket XR now hides that one part of it, and the Space stays live while you snip. Tried on a
   PC with two monitors (the hidden monitor live, the other still snipping); not yet with glasses.
@@ -133,7 +138,7 @@ PocketXR --usb                  the glasses on USB, the displays, the glasses' n
 PocketXR --imu-test 20          head tracking alone for 20 s: yaw and pitch, reports a second (only reads)
 PocketXR --driver               is the virtual display driver there and answering (adds no display)
 PocketXR --render-ui FOLDER     every window drawn to PNG files, with no glasses and no window
-PocketXR --render-space OUT.png the Space drawn off screen as the glasses would get it (add --sbs for 3D)
+PocketXR --render-space OUT.png the Space drawn off screen as the glasses would get it (add --sbs for 3D, --own for this PC's screen)
 PocketXR --stand-in 2           a test: monitor 2 stands in for the glasses' display
 PocketXR --hands-test FILE      the hand detector on a picture: the hand's 21 points
 PocketXR --hands-camera 15 C920 a camera and the hand detector alone for 15 s: what they see

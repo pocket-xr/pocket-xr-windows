@@ -263,8 +263,10 @@ public sealed class SettingsSpaceCanvas : FrameworkElement
 
         SpaceSettings s = store.S;
         int count = Math.Min(Math.Max(s.Screens, 1), ScreenCount.Max);
-        var aspects = Enumerable.Repeat(16.0 / 9.0, count).ToList();
-        PanelPlacement[] placements = SpaceLayout.Arrange(s.Layout, aspects, widthDeg, distance, Math.Max(curve, 0));
+        // This PC's screen in the glasses: one more screen, in its own shape while it is showing (OwnScreenPanel).
+        double? own = s.OwnScreenInGlasses ? (state.OwnScreenInSpace && state.Panels.Count > 0 ? state.Panels[^1].Aspect : 16.0 / 9.0) : null;
+        List<double> aspects = OwnScreenPanel.Aspects(Enumerable.Repeat(16.0 / 9.0, count).ToList(), own, s.PcSide);
+        PanelPlacement[] placements = OwnScreenPanel.OwnLast(SpaceLayout.Arrange(s.Layout, aspects, widthDeg, distance, Math.Max(curve, 0)), own != null, s.PcSide);
         bool tracking = state.TrackingOn && s.HeadTracking;
         double headYaw = state.YawDeg;
         double reach = Math.Max(placements.Length > 0 ? placements.Max(p => p.Distance) : SpaceLayout.DefaultDistance, 0.3);

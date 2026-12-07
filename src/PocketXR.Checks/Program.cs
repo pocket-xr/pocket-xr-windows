@@ -20,6 +20,7 @@ TapChecks.Run();
 PierreChecks.Run();
 SixScreensChecks.Run();
 PhoneScreensChecks.Run();
+ScreenExtrasChecks.Run();
 
 Console.WriteLine(Check.Failures == 0
     ? $"core checks: all {Check.Checks} passed"
