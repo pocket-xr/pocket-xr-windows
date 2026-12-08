@@ -176,6 +176,10 @@ public static class SettingsPanes
             Kit.Divider(), portraitRow,
             Kit.Divider(), sideRow,
             Kit.Divider(), mainRow,
+            // Asked by a tester whose laptop turns its own screen off when the glasses are plugged in (GPD Pocket 4).
+            Kit.Divider(), SettingsParts.ToggleRow(b, "Use only the glasses (turn off this PC's screen)",
+                "While your screens are shown in the glasses, this PC's built-in screen is off. It comes back as it was when Pocket XR stops, the glasses are unplugged, or you turn this off. Win+P brings it back at any time.",
+                () => store.S.GlassesOnlyPcOff, v => store.Update(s => s.GlassesOnlyPcOff = v)),
             // "Sharper text" (twice the pixels on each screen) is the Mac's; the Windows app does not do it yet, so
             // the switch is left out rather than shown doing nothing.
             Kit.Divider(), layout);
