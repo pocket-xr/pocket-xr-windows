@@ -107,6 +107,8 @@ public static class Program
             Log.P($"unhandled: {e.Exception}");
             e.Handled = true;
         };
+        // Going down on an error no one caught: the PC's own screen back if Pocket XR has it off.
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => Platform.PcScreen.RestoreIfHeld();
         app.Startup += (_, _) => controller.Start();
         app.Exit += (_, _) => controller.Dispose();
         return app.Run();

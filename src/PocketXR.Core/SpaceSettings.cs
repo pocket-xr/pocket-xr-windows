@@ -426,6 +426,9 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     /// Holding the grab keys (Control and Option on a Mac), moving the mouse moves the Space and scrolling resizes it.
     /// </summary>
     public bool GrabKeys = true;
+    /// <summary>"Use only the glasses (turn off this PC's screen)": the PC's built-in screen is off while the Space is
+    /// drawn, and back as it was afterwards (PcScreenOff).</summary>
+    public bool GlassesOnlyPcOff = false;
     /// <summary>"Let my phone stream this PC" (Windows): this PC's own host, and the phone link the PC helper was.</summary>
     public bool PhoneStreamsPc = false;
     /// <summary>Readability (ReadabilityMode): one 1440 x 810 screen, as wide as one pixel per glasses pixel.</summary>
@@ -619,6 +622,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         HandsOn = other.HandsOn;
         HandAim = other.HandAim;
         GrabKeys = other.GrabKeys;
+        GlassesOnlyPcOff = other.GlassesOnlyPcOff;
         PhoneStreamsPc = other.PhoneStreamsPc;
         PhoneHelperMovedOver = other.PhoneHelperMovedOver;
         Readability = other.Readability;
@@ -646,7 +650,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             && TourSeen == other.TourSeen && PanelAtStart == other.PanelAtStart
             && PinnedApps.SequenceEqual(other.PinnedApps) && PinsChosen == other.PinsChosen
             && ControllerMode == other.ControllerMode && HandsOn == other.HandsOn && HandAim == other.HandAim
-            && GrabKeys == other.GrabKeys && PhoneStreamsPc == other.PhoneStreamsPc
+            && GrabKeys == other.GrabKeys && GlassesOnlyPcOff == other.GlassesOnlyPcOff && PhoneStreamsPc == other.PhoneStreamsPc
             && Readability == other.Readability && ReadabilityBeforeScreens == other.ReadabilityBeforeScreens
             && ReadabilityBeforeWidthDeg == other.ReadabilityBeforeWidthDeg
             && SpaceSettingsJson.SameList(ReadabilityBeforeScreenYawDeg, other.ReadabilityBeforeScreenYawDeg)
@@ -737,6 +741,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             ("handsOn", x => x.WriteBooleanValue(HandsOn)),
             ("handAim", x => x.WriteStringValue(HandAim.RawValue())),
             ("grabKeys", x => x.WriteBooleanValue(GrabKeys)),
+            ("glassesOnlyPcOff", x => x.WriteBooleanValue(GlassesOnlyPcOff)),
             ("phoneStreamsPc", x => x.WriteBooleanValue(PhoneStreamsPc)),
             ("readability", x => x.WriteBooleanValue(Readability)),
             ("phoneHelperMovedOver", x => x.WriteBooleanValue(PhoneHelperMovedOver)),
@@ -814,6 +819,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         if (SpaceSettingsJson.Has(c, "offsetPitchDeg", out v)) s.OffsetPitchDeg = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "panelAtStart", out v)) s.PanelAtStart = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "grabKeys", out v)) s.GrabKeys = SpaceSettingsJson.Bool(v);
+        if (SpaceSettingsJson.Has(c, "glassesOnlyPcOff", out v)) s.GlassesOnlyPcOff = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "phoneStreamsPc", out v)) s.PhoneStreamsPc = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "readability", out v)) s.Readability = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "readabilityBeforeScreens", out v)) s.ReadabilityBeforeScreens = SpaceSettingsJson.Int(v);
