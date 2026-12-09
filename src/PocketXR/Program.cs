@@ -44,6 +44,8 @@ public static class Program
                         return Render.RenderTools.RenderSpace(args.Length > 1 ? args[1] : "pocket-xr-space.png", args.Skip(2).ToArray());
                     case "--capture-test":
                         return Render.RenderTools.CaptureTest(args.Length > 1 && double.TryParse(args[1], out double c) ? c : 3);
+                    case "--window-depth":
+                        return Render.WindowDepthTools.Run(args.Length > 1 ? args[1] : null);
                     case "--driver": return Tools.Driver();
                     case "--screen-look-test":
                         return args.Length > 2 && int.TryParse(args[1], out int tw) && int.TryParse(args[2], out int th)

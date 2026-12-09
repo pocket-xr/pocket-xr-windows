@@ -17,7 +17,8 @@ namespace PocketXR.Render;
 /// The renderer and the capture run from a terminal, with no glasses:
 /// --render-space OUT.png [--sbs] [--curve X] [--screens N] [--yaw D] [--pitch D] [--layout row|mainSide|stacked|theater]
 /// draws the Space with made-up test pictures into a PNG, and --capture-test SECONDS counts this PC's displays'
-/// pictures a second (numbers only: nothing that is on a screen is saved or printed).
+/// pictures a second (numbers only: nothing that is on a screen is saved or printed). --window-depth is in
+/// WindowDepthTools.
 /// </summary>
 public static class RenderTools
 {
@@ -29,6 +30,11 @@ public static class RenderTools
     /// right, so a flipped or mirrored picture shows at once. Also taken: --focus N (the lit screen, 1 is the
     /// first), --blank N (that screen has no picture yet), --fade off|soft|wide, --mono, --width DEGREES,
     /// --glow 0..1, --brightness 0.3..1. --yaw and --pitch turn the head: left and up are positive.
+    ///
+    /// --window-depth AMOUNT (0 to 1) puts made-up windows on every screen (a taskbar, a window and one behind it,
+    /// each with a bar of a colour of its own) and draws them with Depth between windows at that amount; with --sbs
+    /// it then says where each bar should be for each eye, worked out apart from the graphics card, and where it was
+    /// drawn. 0 draws the same windows flat.
     /// </summary>
     public static int RenderSpace(string outPath, string[] options)
     {
@@ -36,6 +42,7 @@ public static class RenderTools
         double curve = 0, yaw = 0, pitch = 0, widthDeg = SpaceLayout.DefaultWidthDeg, glow = 1, brightness = 1;
         int screens = 3;
         int? focus = null, blank = null;
+        double? windowDepth = null;
         ArrangeLayout layout = ArrangeLayout.Row;
         EdgeFade fade = EdgeFade.Soft;
         for (int i = 0; i < options.Length; i++)
@@ -56,6 +63,7 @@ public static class RenderTools
                 case "--brightness": brightness = Number(); break;
                 case "--focus": focus = (int)Number() - 1; break;
                 case "--blank": blank = (int)Number() - 1; break;
+                case "--window-depth": windowDepth = Math.Clamp(Number(), 0, 1); break;
                 case "--layout":
                     layout = ArrangeLayoutExt.FromRawValue(Next()) ?? throw new ArgumentException("--layout is row, mainSide, stacked or theater");
                     break;
@@ -85,14 +93,20 @@ public static class RenderTools
                     panels.Add((placements[i], null));
                     continue;
                 }
-                ID3D11Texture2D t = MakeTexture(gpu, TestPattern(i + 1, 1920, 1080), 1920, 1080);
+                ID3D11Texture2D t = MakeTexture(gpu, windowDepth != null ? WindowDepthTools.Pattern(i + 1, 1920, 1080) : TestPattern(i + 1, 1920, 1080), 1920, 1080);
                 textures.Add(t);
                 ID3D11ShaderResourceView v = gpu.Device.CreateShaderResourceView(t);
                 views.Add(v);
                 panels.Add((placements[i], v));
             }
             Quat head = Quat.AboutY(yaw * Math.PI / 180) * Quat.AboutX(pitch * Math.PI / 180);
-            var look = new RenderOptions { Focused = focus, EdgeFade = fade, Mono = mono, Glow = glow, Brightness = brightness };
+            var look = new RenderOptions { Focused = focus, EdgeFade = fade, Mono = mono, Glow = glow, Brightness = brightness, WindowDepth = windowDepth ?? 0 };
+            if (windowDepth != null)
+            {
+                var layers = new ScreenLayers?[placements.Length];
+                for (int i = 0; i < placements.Length; i++) layers[i] = blank == i ? null : WindowDepthTools.MadeUpLayers();
+                renderer.Layers = layers;
+            }
             byte[] picture = DrawOffscreen(renderer, width, height, head, panels, look);
             WritePng(outPath, picture, width, height);
 
@@ -127,6 +141,20 @@ public static class RenderTools
                     }
                 }
                 Console.WriteLine(line);
+            }
+            if (windowDepth is double amount && twoEyes)
+            {
+                Console.WriteLine(FormattableString.Invariant($"  depth between windows at {amount:0.##}:"));
+                int seen = 0, wrong = 0;
+                for (int i = 0; i < placements.Length; i++)
+                {
+                    if (blank == i) continue;
+                    (int s, int w) = WindowDepthTools.Marks($"screen {i + 1}", picture, width, height, head, placements[i], look, WindowDepthTools.MadeUpMarks());
+                    seen += s;
+                    wrong += w;
+                }
+                // Right when every bar found is in its place, and at least one was found.
+                if (wrong > 0 || seen == 0) return 1;
             }
         }
         finally

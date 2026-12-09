@@ -353,6 +353,13 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public bool Want3D = true;
     /// <summary>Eye distance, millimetres.</summary>
     public double IpdMm = 63.0;
+    /// <summary>
+    /// Depth between windows (WindowDepth): in 3D, each window on a screen is drawn a little behind the one in front
+    /// of it, and the desktop behind them all.
+    /// </summary>
+    public bool WindowDepth = false;
+    /// <summary>How much depth between windows, 0.1 to 1.</summary>
+    public double WindowDepthAmount = Core.WindowDepth.DefaultAmount;
     /// <summary>The focused screen's outline, 0 off to 1.</summary>
     public double Glow = 1.0;
     public GlowColor GlowColor = GlowColor.Blue;
@@ -484,6 +491,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             s.PortraitScreens &= (1 << ScreenCount.Max) - 1;
             s.MainScreen = Math.Clamp(s.MainScreen, MainDisplay.ThisPc, MainDisplay.Max);
             s.IpdMm = Held(s.IpdMm, IpdRange);
+            s.WindowDepthAmount = Held(s.WindowDepthAmount, Core.WindowDepth.AmountRange);
             s.Glow = Held(s.Glow, (0, 1));
             s.Brightness = Held(s.Brightness, BrightnessRange);
             s.DisplayDelayMs = Held(s.DisplayDelayMs, DelayRange);
@@ -592,6 +600,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         SteadyGapDeg = other.SteadyGapDeg;
         Want3D = other.Want3D;
         IpdMm = other.IpdMm;
+        WindowDepth = other.WindowDepth;
+        WindowDepthAmount = other.WindowDepthAmount;
         Glow = other.Glow;
         GlowColor = other.GlowColor;
         EdgeFade = other.EdgeFade;
@@ -641,6 +651,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             && OffsetPitchDeg == other.OffsetPitchDeg && SpaceSettingsJson.SameList(ScreenYawDeg, other.ScreenYawDeg)
             && SpaceSettingsJson.SameList(ScreenPitchDeg, other.ScreenPitchDeg) && SteadyZoom == other.SteadyZoom && SteadyGapDeg == other.SteadyGapDeg
             && Want3D == other.Want3D && IpdMm == other.IpdMm && Glow == other.Glow && GlowColor == other.GlowColor
+            && WindowDepth == other.WindowDepth && WindowDepthAmount == other.WindowDepthAmount
             && EdgeFade == other.EdgeFade && Brightness == other.Brightness && HeadTracking == other.HeadTracking
             && TrackingMode == other.TrackingMode && RecentreFollowsTilt == other.RecentreFollowsTilt
             && DrawSmoothing == other.DrawSmoothing && StillLock == other.StillLock
@@ -706,6 +717,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             ("steadyGapDeg", x => x.WriteNumberValue(SteadyGapDeg)),
             ("want3D", x => x.WriteBooleanValue(Want3D)),
             ("ipdMm", x => x.WriteNumberValue(IpdMm)),
+            ("windowDepth", x => x.WriteBooleanValue(WindowDepth)),
+            ("windowDepthAmount", x => x.WriteNumberValue(WindowDepthAmount)),
             ("glow", x => x.WriteNumberValue(Glow)),
             ("glowColor", x => x.WriteStringValue(GlowColor.RawValue())),
             ("edgeFade", x => x.WriteStringValue(EdgeFade.RawValue())),
@@ -783,6 +796,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         }
         if (SpaceSettingsJson.Has(c, "want3D", out v)) s.Want3D = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "ipdMm", out v)) s.IpdMm = SpaceSettingsJson.Double(v);
+        if (SpaceSettingsJson.Has(c, "windowDepth", out v)) s.WindowDepth = SpaceSettingsJson.Bool(v);
+        if (SpaceSettingsJson.Has(c, "windowDepthAmount", out v)) s.WindowDepthAmount = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "glow", out v)) s.Glow = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "glowColor", out v))
         {

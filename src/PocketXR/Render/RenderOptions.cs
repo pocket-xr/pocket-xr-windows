@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using PocketXR.Core;
 
 namespace PocketXR.Render;
@@ -22,4 +23,15 @@ public sealed record RenderOptions
     /// picture as one wide flat canvas (Ultrawide), not as a left and a right eye.
     /// </summary>
     public bool Mono { get; init; }
+    /// <summary>
+    /// Depth between windows (WindowDepth): 0 for off, else how much, 0.1 to 1. Drawn only with two eyes' pictures,
+    /// and only for the screens the renderer has been given the windows of (Renderer.Layers).
+    /// </summary>
+    public double WindowDepth { get; init; }
 }
+
+/// <summary>
+/// One screen's windows for Depth between windows: [Windows] front first, as WindowDepth.Layers gives them; the level
+/// each is drawn at now, in the same order (not whole while a window is on its way to a new level); and the desktop's.
+/// </summary>
+public sealed record ScreenLayers(IReadOnlyList<WindowLayer> Windows, IReadOnlyList<double> Levels, double Desktop);

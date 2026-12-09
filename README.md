@@ -69,6 +69,15 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   count, the screens' width and screens moved by hand, keeps what they were, and puts exactly those back when turned
   off; both are logged with the values before and after. A phone streaming this PC with Readability on gets a screen
   three quarters of its size, drawn larger. After an idea by Dmitriy Cherdantsev, a Pocket XR for Mac tester.
+- **Depth between windows** (Settings, Picture, 3D; off by default; untested on glasses): in 3D side by side, each
+  window on a floating screen is drawn a little behind the one in front of it, and the desktop behind them all, so the
+  windows stand apart as things at different distances do. The front window, the taskbar and menus stay at the screen's
+  own distance; a maximised window looks exactly as it does without it. Each level back is the same step of
+  1 / distance, so the same shift between the eyes on a near or a far screen: about 2.5 pixels a level at the usual
+  amount, 5 at the most. Pocket XR reads only where the windows are and their order (no titles, nothing in them),
+  about sixty times a second while it is on. Checked off screen (`PocketXR --render-space OUT.png --sbs --window-depth 1`
+  says where each level should be for each eye and where it was drawn) and on a PC's own desktop
+  (`PocketXR --window-depth`), to within half a pixel.
 - **Tour**: eight steps, opens the first time.
 - **Launcher** (Ctrl+Alt+Space), **Pocket mode** (Ctrl+Alt+K), a **game controller** as a remote.
 - **Hand tracking** (Ctrl+Alt+H): a webcam that faces you makes an air trackpad (move your hand, pinch to click), and
@@ -134,6 +143,7 @@ PocketXR --imu-test 20          head tracking alone for 20 s: yaw and pitch, rep
 PocketXR --driver               is the virtual display driver there and answering (adds no display)
 PocketXR --render-ui FOLDER     every window drawn to PNG files, with no glasses and no window
 PocketXR --render-space OUT.png the Space drawn off screen as the glasses would get it (add --sbs for 3D)
+PocketXR --window-depth         depth between windows on this PC's desktop: its windows' levels, and two test windows drawn in 3D off screen
 PocketXR --stand-in 2           a test: monitor 2 stands in for the glasses' display
 PocketXR --hands-test FILE      the hand detector on a picture: the hand's 21 points
 PocketXR --hands-camera 15 C920 a camera and the hand detector alone for 15 s: what they see

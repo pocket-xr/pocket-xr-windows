@@ -419,6 +419,10 @@ public static class SettingsWindow
         });
         One("settings-3b-space-six-screens.png", SettingsPane.Space, six, Sample(six, glasses: true, screens: 6));
         One("settings-4-picture.png", SettingsPane.Picture, store, aura);
+        // Depth between windows turned on: its amount shows under it.
+        var deep = new SettingsStore(persist: false);
+        deep.Update(s => s.WindowDepth = true);
+        One("settings-4b-picture-window-depth.png", SettingsPane.Picture, deep, Sample(deep, glasses: true, screens: 2));
         One("settings-5-tracking.png", SettingsPane.Tracking, store, aura);
         AppState learning = Sample(store, glasses: true, screens: 2);
         learning.BiasReady = false;

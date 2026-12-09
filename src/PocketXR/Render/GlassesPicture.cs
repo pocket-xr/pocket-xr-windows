@@ -20,6 +20,10 @@ public sealed class GlassesPicture : IDisposable
     private readonly Func<(Quat Head, PanelPlacement[] Panels, RenderOptions Options)> frame;
     private bool disposed;
 
+    /// <summary>Depth between windows: each screen's windows, asked for on the drawing thread before each frame.</summary>
+    private readonly WindowDepthLive windowDepth = new();
+    private readonly List<DisplayInfo> screens = new();
+
     /// <summary>The glasses' display or the graphics card went away; the app looks at the displays again.</summary>
     public event Action? Lost;
 
@@ -59,6 +63,7 @@ public sealed class GlassesPicture : IDisposable
                 var capture = new DisplayCapture(gpu, source);
                 capture.Start();
                 captures.Add(capture);
+                screens.Add(source);
             }
             window = new GlassesWindow(glasses, renderer, Frame);
             window.Lost += why =>
@@ -104,6 +109,11 @@ public sealed class GlassesPicture : IDisposable
         var turns = new int[panels.Length];
         for (int i = 0; i < panels.Length && i < captures.Count; i++) turns[i] = captures[i].Rotation;
         renderer.Turns = turns;
+        // Depth between windows is drawn only with two eyes' pictures (not in 2D, nor in Steady mode's one picture).
+        // The window is still being made when the first frame is asked for.
+        GlassesWindow? onGlasses = window;
+        (int width, int height) = onGlasses?.Size ?? (0, 0);
+        renderer.Layers = windowDepth.Frame(options.WindowDepth > 0 && !options.Mono && GlassesOptics.IsSideBySide(width, height), screens, panels.Length);
         for (int i = 0; i < panels.Length; i++)
             paired[i] = (panels[i], i < captures.Count ? captures[i].Texture : null);
         return new FrameInput(head, paired, options);
@@ -114,6 +124,7 @@ public sealed class GlassesPicture : IDisposable
         if (disposed) return;
         disposed = true;
         window.Dispose();
+        windowDepth.Dispose();
         foreach (DisplayCapture c in captures) c.Dispose();
         renderer.Dispose();
         gpu.Dispose();

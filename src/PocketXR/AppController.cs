@@ -1080,6 +1080,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         {
             FovYDeg = fov, Ipd = s.IpdMm / 1000, Brightness = s.Brightness, Glow = s.Glow, GlowColor = s.GlowColor.Color(),
             EdgeFade = State.Steady ? EdgeFade.Off : s.EdgeFade, Mono = State.Steady, Focused = pointerScreen,
+            WindowDepth = s.WindowDepth ? s.WindowDepthAmount : 0,
         };
         lock (frameGate)
         {

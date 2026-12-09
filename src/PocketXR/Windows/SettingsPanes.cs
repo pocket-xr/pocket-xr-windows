@@ -376,11 +376,23 @@ public static class SettingsPanes
                     else ReadabilityMode.TurnOff(s);
                 })));
 
+        // Depth between windows, and how much of it while it is on.
+        UIElement amountLine = Kit.Divider();
+        Grid amount = DepthOnly(b, state, SettingsParts.SliderRow(b, "How much depth", () => store.S.WindowDepthAmount,
+            v => store.Update(s => s.WindowDepthAmount = v), WindowDepth.AmountRange, 0.05, SettingsFormat.Percent));
+        b.Add(() => SettingsParts.Show(store.S.WindowDepth, amountLine, amount));
         yield return Kit.Card("3D",
             depth,
             Kit.Divider(),
             DepthOnly(b, state, SettingsParts.SliderRow(b, "Eye distance", () => store.S.IpdMm, v => store.Update(s => s.IpdMm = v),
-                SpaceSettings.IpdRange, 0.5, v => v.ToString("0.0", CultureInfo.InvariantCulture) + " mm")));
+                SpaceSettings.IpdRange, 0.5, v => v.ToString("0.0", CultureInfo.InvariantCulture) + " mm")),
+            Kit.Divider(),
+            DepthOnly(b, state, SettingsParts.ToggleRow(b, "Depth between windows",
+                "Each window on a screen sits a little behind the one in front of it, and the desktop behind them all, so they stand apart as things at different distances do. " +
+                "Only in 3D. Pocket XR reads where your windows are and their order, nothing in them. Not yet tried with glasses.",
+                () => store.S.WindowDepth, v => store.Update(s => s.WindowDepth = v))),
+            amountLine,
+            amount);
 
         var swatches = new StackPanel { Orientation = Orientation.Horizontal };
         AutomationProperties.SetName(swatches, "Glow colour");
