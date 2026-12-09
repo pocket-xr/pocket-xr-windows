@@ -165,6 +165,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
               $"makes at most {driver.MaxScreens?.ToString() ?? "an unknown number of"} displays"
             : $"virtual display driver: {why}");
 
+        // Pocket XR stopped last time with this PC's screen off (a crash): put back first.
+        PcScreen.RecoverAtStart();
         Recompute();
         ScreensChanged();
         timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
@@ -195,6 +197,73 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             };
             later.Start();
         }
+    }
+
+    /// <summary>"Use only the glasses": when the PC's built-in screen is turned off and put back (PcScreenOff).</summary>
+    private readonly PcScreenOff pcScreenOff = new();
+    /// <summary>Stops Pocket XR and Windows changing the displays back and forth for ever (DisplayChangeGuard).</summary>
+    private readonly DisplayChangeGuard changeGuard = new();
+    /// <summary>The displays as last logged, so each change to them is logged once.</summary>
+    private string lastDisplaysLogged = "";
+
+    /// <summary>
+    /// Whether Pocket XR may ask Windows to change the displays now ([what], for the log). Not when it has asked too
+    /// often lately: then Windows and Pocket XR are answering each other's changes (DisplayChangeGuard).
+    /// </summary>
+    private bool MayChangeDisplays(string what)
+    {
+        if (changeGuard.May(Now)) return true;
+        if (changeGuard.JustPaused)
+            Log.P($"displays: Pocket XR has asked Windows for {DisplayChangeGuard.Limit} display changes in {DisplayChangeGuard.WindowS:0} s and they keep " +
+                $"changing; it stops changing the displays for {DisplayChangeGuard.PauseS:0} s (held back: {what}). Displays now: {Displays.Describe(Displays.List())}");
+        return false;
+    }
+
+    /// <summary>
+    /// "Use only the glasses (turn off this PC's screen)": the built-in screen off while the Space is drawn with
+    /// floating screens, back as it was as soon as it is not (PcScreenOff, PcScreen).
+    /// </summary>
+    private void UpdatePcScreen()
+    {
+        if (quitting || standIn != null) return;
+        bool shown = picture != null && glassesDisplay != null && !glassesMirrored;
+        bool settingOn = Store.S.GlassesOnlyPcOff;
+        // Only looked at when it matters: the switch on, or the screen held off.
+        if (!settingOn && !pcScreenOff.Held) return;
+        PcScreenOff.Step step = pcScreenOff.Next(settingOn, shown, floating.Count, PcScreen.BuiltInActive());
+        switch (step)
+        {
+            case PcScreenOff.Step.TurnOff:
+            {
+                if (!MayChangeDisplays("turn this PC's screen off")) return;
+                int index = MainDisplay.FloatingIndex(Store.S.MainScreen, floating.Count);
+                if (index < 0) index = 0;
+                string main = floating[index].GdiName;
+                bool ok = PcScreen.TurnOff(main, out string why);
+                pcScreenOff.Done(step, ok);
+                Log.P(ok
+                    ? $"this PC's screen: off while the Space is drawn (Use only the glasses); {main} is the main display"
+                    : $"this PC's screen: not turned off: {why}; not tried again until the Space stops");
+                break;
+            }
+            case PcScreenOff.Step.Restore:
+                RestorePcScreen(!settingOn ? "Use only the glasses was turned off" : "the Space is not drawn now");
+                break;
+            case PcScreenOff.Step.LetGo:
+                PcScreen.LetGo();
+                pcScreenOff.Done(step, true);
+                Log.P("this PC's screen: came back on outside Pocket XR (Win+P or Windows' Settings); left on until the Space stops");
+                break;
+        }
+    }
+
+    /// <summary>The PC's built-in screen back as it was, if Pocket XR has it off.</summary>
+    private void RestorePcScreen(string why)
+    {
+        if (!pcScreenOff.Held) return;
+        bool ok = PcScreen.Restore(out string after);
+        pcScreenOff.Done(PcScreenOff.Step.Restore, ok);
+        Log.P($"this PC's screen: back on ({why}): {after}");
     }
 
     private void OnDisplaysChanged(object? sender, EventArgs e)
@@ -234,10 +303,16 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     }
 
     /// <summary>The glasses were plugged in or out, or their display came, went, or changed mode (a 3D switch
-    /// re-plugs it).</summary>
+    /// re-plugs it). Then the PC's own screen is turned off or put back, if Use only the glasses says so.</summary>
     private void ScreensChanged()
     {
         if (quitting) return;
+        ScreensChangedNow();
+        UpdatePcScreen();
+    }
+
+    private void ScreensChangedNow()
+    {
         KeepWindowsOnOwnScreen();
         List<UsbDeviceInfo> usb = UsbDevices.List();
         Glasses? found = Glasses.Detect(usb);
@@ -250,6 +325,13 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         }
 
         List<DisplayInfo> all = Displays.List();
+        // Every change to the displays, once: a log then shows what Windows did between Pocket XR's own steps.
+        string described = Displays.Describe(all);
+        if (described != lastDisplaysLogged)
+        {
+            lastDisplaysLogged = described;
+            Log.P($"displays: {described}");
+        }
         DisplayInfo? screen = StandIn(all) ?? Displays.Glasses(all);
         bool wasMirrored = glassesMirrored;
         glassesMirrored = screen == null && Displays.GlassesMirrored(all);
@@ -257,7 +339,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             Log.P("glasses display: Windows is duplicating another screen onto the glasses");
         // The glasses came back mirrored (their 3D and Steady modes look like a new monitor to Windows): the desktop
         // is extended onto them again, as Win+P, Extend does. At most once every 5 s, so a refusal cannot loop.
-        if (glassesMirrored && standIn == null && Now - lastExtendAsked > 5)
+        if (glassesMirrored && standIn == null && Now - lastExtendAsked > 5 && MayChangeDisplays("extend the desktop onto the glasses"))
         {
             lastExtendAsked = Now;
             if (Displays.Extend())
@@ -604,6 +686,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
 
     private void RemoveDisplays()
     {
+        // The PC's own screen first: the floating screens may be the only ones on.
+        RestorePcScreen("the floating screens are going");
         displays?.Dispose();
         displays = null;
         floating = new();
@@ -636,6 +720,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             return;
         }
         if (ScreenCount.LimitWords(asked, State.DriverLimit, State.DriverName) is string limit) Log.P(limit);
+        if (displays != null) RestorePcScreen("the floating screens are made again");
         displays?.Dispose();
         madeForReadability = readability;
         madeForCount = wanted;
@@ -756,6 +841,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             if (why == ChosenInSettings) Log.P($"main display: {what}, {target.GdiName}: it is already");
             return;
         }
+        if (why != ChosenInSettings && !MayChangeDisplays($"make {target.GdiName} the main display")) return;
         mainAskedAt = Now;
         bool ok = Displays.MakeMain(target.GdiName);
         Log.P($"main display: {what}, {target.GdiName}, {why} (was {now?.GdiName ?? "none"}): {(ok ? "done" : "not done")}");
@@ -839,6 +925,11 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             Log.P($"3D side by side: {(now.Want3D ? "on" : "off")}");
             modeAskedAt = Now;
             settings?.Apply();
+        }
+        if (old.GlassesOnlyPcOff != now.GlassesOnlyPcOff)
+        {
+            Log.P($"use only the glasses (turn off this PC's screen): {(now.GlassesOnlyPcOff ? "on" : "off")}");
+            UpdatePcScreen();
         }
         if (old.Shortcuts != now.Shortcuts) RegisterShortcuts();
         if (old.LaunchAtLogin != now.LaunchAtLogin) SignIn.Set(now.LaunchAtLogin);
@@ -933,6 +1024,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         PcSide side = Store.S.PcSide;
         if (Displays.WithMain(all, Displays.Places(own, glasses, floating, origins, side), Displays.MainOf(all)?.GdiName)
             .TrueForAll(p => p.Display.X == p.X && p.Display.Y == p.Y)) return false;
+        if (!MayChangeDisplays("place the floating screens")) return false;
         Displays.Arrange(all, own, glasses, floating, origins, side);
         return true;
     }
@@ -1759,6 +1851,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     {
         if (quitting) return;
         quitting = true;
+        // The PC's own screen back before anything else goes.
+        RestorePcScreen("Pocket XR is stopping");
         // Nothing of Pocket XR's is left over the PC's screen.
         pocket?.Set(false);
         edgeHint?.Close();
@@ -1803,6 +1897,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
         timer?.Stop();
         picture?.Dispose();
+        if (pcScreenOff.Held) RestorePcScreen("Pocket XR is closing");
         displays?.Dispose();
         imu?.Stop();
         hidImu?.Stop();

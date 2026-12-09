@@ -88,12 +88,16 @@ internal sealed class HostServer : IDisposable
         web = new HostWeb(this);
         rtsp = new HostRtsp(this);
         localApi = new HostLocalApi(this);
-        HasHevc = HostEncoder.Available(HostEncoder.CodecHevc) && Environment.GetEnvironmentVariable("PXR_HOST_CODEC") is not ("h264");
-        HasAv1 = HostEncoder.Available(HostEncoder.CodecAv1) && Environment.GetEnvironmentVariable("PXR_HOST_CODEC") is not ("h264" or "hevc");
+        // Only codecs the card drawing the displays can encode: the stream is captured and encoded there.
+        var codecs = HostEncoder.Codecs(displayName);
+        cards = codecs.Cards;
+        HasHevc = codecs.Hevc && Environment.GetEnvironmentVariable("PXR_HOST_CODEC") is not ("h264");
+        HasAv1 = codecs.Av1 && Environment.GetEnvironmentVariable("PXR_HOST_CODEC") is not ("h264" or "hevc");
         MakesScreens = displayName == null && Platform.VirtualDisplays.Probe(out _) is { } d && d.Name.Contains("Sudo", StringComparison.OrdinalIgnoreCase);
     }
 
     private readonly HostLocalApi localApi;
+    private readonly string cards;
 
     public void Start()
     {
@@ -103,7 +107,8 @@ internal sealed class HostServer : IDisposable
         mdns = new HostMdns();
         new Thread(() => mdns.Register(Name, HttpPort)) { IsBackground = true, Name = "Host-mdns" }.Start();
         Log.P($"host: {Name} ready on {HttpPort} (id {Identity.UniqueId}, {Clients.Count} paired, " +
-            $"{(MakesScreens ? "a virtual display per stream" : "the main display, scaled")}, H.264{(HasHevc ? ", HEVC" : "")}{(HasAv1 ? ", AV1" : "")})");
+            $"{(MakesScreens ? "a virtual display per stream" : "the main display, scaled")}, H.264{(HasHevc ? ", HEVC" : "")}{(HasAv1 ? ", AV1" : "")}" +
+            $"{(cards.Length > 0 ? $" on {cards}" : "")})");
     }
 
     public bool SessionRunning { get { lock (gate) return session != null; } }
@@ -372,6 +377,8 @@ internal sealed class HostServer : IDisposable
             }
             video.Send(frame, idr, latency);
         }, s.Codec);
+        s.Encoder.Failed = why => new Thread(() => { lock (gate) if (session == s) EndSession(why); }) { IsBackground = true }.Start();
+        if (s.Encoder.AdapterName.Length > 0) Log.P($"host: capturing and encoding on {s.Encoder.AdapterName}");
         s.Audio = new HostAudio(s.Ports.GetValueOrDefault("audio", AudioPort),s.AudioMs, s.AudioEncrypted, s.Key, s.KeyId);
         s.Audio.Start();
         s.Encoder.Start();
@@ -521,6 +528,8 @@ internal sealed class HostServer : IDisposable
         int kbps = args.Length > 4 && int.TryParse(args[4], out int d) ? d : 32000;
         long frames = 0, bytes = 0;
         int codec = Arg(args, "--codec") switch { "hevc" => HostEncoder.CodecHevc, "av1" => HostEncoder.CodecAv1, _ => HostEncoder.CodecH264 };
+        var offered = HostEncoder.Codecs(Arg(args, "--display"));
+        Console.WriteLine($"a stream would offer H.264{(offered.Hevc ? ", HEVC" : "")}{(offered.Av1 ? ", AV1" : "")} (cards drawing displays: {offered.Cards})");
         using var e = new HostEncoder(Arg(args, "--display"), w, h, fps, kbps, (f, k, t) => { frames++; bytes += f.Length; }, codec);
         e.Start();
         for (int i = 0; i < 5; i++)
