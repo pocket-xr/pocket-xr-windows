@@ -50,6 +50,19 @@ public static class PcScreen
             why = "no built-in screen is on";
             return false;
         }
+        // The built-in screen showing a copy of another display (Windows' Duplicate): its path and the other's share one
+        // source, so turning it off took a floating screen with it (dann1551, 9 Dec 2026), and Pocket XR made that
+        // again, over and over. Not turned off until Windows extends the desktop again.
+        string panelSource = SourceName(paths, panel);
+        for (int i = 0; i < pathCount; i++)
+        {
+            if (i == panel || panelSource.Length == 0) continue;
+            if (string.Equals(SourceName(paths, i), panelSource, StringComparison.OrdinalIgnoreCase))
+            {
+                why = $"the built-in screen is a copy of another display ({panelSource}, Windows is duplicating)";
+                return false;
+            }
+        }
         int main = -1;
         for (int i = 0; i < pathCount && mainGdi != null; i++)
             if (string.Equals(SourceName(paths, i), mainGdi, StringComparison.OrdinalIgnoreCase)) main = i;

@@ -80,6 +80,8 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   (`PocketXR --window-depth`), to within half a pixel.
 - **Tour**: eight steps, opens the first time.
 - **Launcher** (Ctrl+Alt+Space), **Pocket mode** (Ctrl+Alt+K), a **game controller** as a remote.
+- **Quit and put the screens back** (Ctrl+Alt+Backspace): a way out that needs nothing on screen. This PC's screen,
+  the displays and the glasses go back as they were. Unplugging the glasses does the same for the screens.
 - **Hand tracking** (Ctrl+Alt+H): a webcam that faces you makes an air trackpad (move your hand, pinch to click), and
   glasses with a camera Windows can open aim a hand ray. Palm to the camera and a short pinch opens the launcher; a held
   pinch recentres. It runs Google's MediaPipe hand models on the PC, with ONNX Runtime; the picture never leaves the PC.

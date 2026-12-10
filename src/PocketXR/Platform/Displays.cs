@@ -115,11 +115,11 @@ public static class Displays
     /// mirrored: the Aura's 3D and Steady modes look like a new monitor to Windows, which then picks Duplicate
     /// (seen on the Steam Deck, 17 Nov 2026). Mike said yes to this on 17 Nov 2026. True when Windows took it.
     /// </summary>
-    public static bool Extend()
+    public static bool Extend(string onto = "the glasses")
     {
         const uint SdcApply = 0x80, SdcTopologyExtend = 0x04;
         int result = SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero, SdcApply | SdcTopologyExtend);
-        Log.P($"displays: asked Windows to extend the desktop onto the glasses: {(result == 0 ? "done" : $"refused, error {result}")}");
+        Log.P($"displays: asked Windows to extend the desktop onto {onto}: {(result == 0 ? "done" : $"refused, error {result}")}");
         return result == 0;
     }
 
@@ -387,6 +387,15 @@ public static class Displays
 
     private static bool Mirrored(List<DisplayInfo> all, DisplayInfo d) =>
         all.Exists(o => !ReferenceEquals(o, d) && o.GdiName == d.GdiName && !Core.Glasses.IsGlassesScreenName(o.Name));
+
+    /// <summary>
+    /// [d] shows the same desktop as another display (Windows' Duplicate): both have one source, so one name. Seen with
+    /// a floating screen and a laptop's built-in screen (dann1551, GPD Pocket 4, 9 Dec 2026): the built-in screen
+    /// dropped to the floating screen's 1920 x 1080, and Pocket XR could not place the displays (error 87).
+    /// </summary>
+    public static bool Copied(List<DisplayInfo> all, DisplayInfo d) =>
+        all.Exists(o => !ReferenceEquals(o, d) && string.Equals(o.GdiName, d.GdiName, StringComparison.OrdinalIgnoreCase)
+            && !(o.TargetId == d.TargetId && o.AdapterLuid == d.AdapterLuid));
 
     /// <summary>A display made by a virtual display driver and not by a monitor: only the glasses can show it.</summary>
     public static bool IsVirtual(DisplayInfo d) => VirtualDisplays.IsVirtualDevicePath(d.DevicePath);
