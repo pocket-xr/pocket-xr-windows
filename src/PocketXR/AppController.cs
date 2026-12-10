@@ -235,6 +235,9 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         {
             case PcScreenOff.Step.TurnOff:
             {
+                // Not while a floating screen is a copy of another display: the desktop is extended first (ScreensChangedNow),
+                // and this comes again when Windows says the displays changed.
+                if (FloatingCopied(Displays.List()) != null) return;
                 if (!MayChangeDisplays("turn this PC's screen off")) return;
                 int index = MainDisplay.FloatingIndex(Store.S.MainScreen, floating.Count);
                 if (index < 0) index = 0;
@@ -346,6 +349,22 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             {
                 all = Displays.List();
                 screen = Displays.Glasses(all);
+                glassesMirrored = screen == null && Displays.GlassesMirrored(all);
+            }
+        }
+        // A floating screen is a copy of another display (Windows' Duplicate), as after the glasses' switch to
+        // Ultrawide on a GPD Pocket 4 (dann1551, 9 Dec 2026): the desktop is extended again, as Win+P, Extend does,
+        // rather than the screen made again, which Windows only copied again. At most once every 5 s, and not while
+        // Pocket XR has this PC's screen off (Extend would turn it back on).
+        if (displays != null && standIn == null && !pcScreenOff.Held && FloatingCopied(all) is DisplayInfo copied
+            && Now - lastExtendAsked > 5 && MayChangeDisplays("extend the desktop onto the floating screens"))
+        {
+            lastExtendAsked = Now;
+            Log.P($"virtual displays: {copied.GdiName} is a copy of another display (Windows is duplicating): {Displays.Describe(all)}");
+            if (Displays.Extend("the floating screens"))
+            {
+                all = Displays.List();
+                screen = StandIn(all) ?? Displays.Glasses(all);
                 glassesMirrored = screen == null && Displays.GlassesMirrored(all);
             }
         }
@@ -1006,6 +1025,15 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     }
 
     private readonly List<double> remakes = new();
+
+    /// <summary>The first floating screen that is a copy of another display (Displays.Copied), or null.</summary>
+    private DisplayInfo? FloatingCopied(List<DisplayInfo> all)
+    {
+        if (displays == null) return null;
+        foreach (VirtualDisplays.Screen s in displays.Screens)
+            if (VirtualDisplays.Find(s, all) is DisplayInfo d && Displays.Copied(all, d)) return d;
+        return null;
+    }
 
     /// <summary>
     /// Places the floating screens to the right of this PC's screen, laid out as they sit in the glasses, and the
@@ -1998,6 +2026,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             case "layout": Adjust(SpaceAdjust.NextLayout); break;
             case "depth": Store.Update(s => s.Want3D = !s.Want3D); break;
             case "pointer": PointerToLookedScreen(); break;
+            case "quit": Log.P("shortcut: quit and put the screens back"); Quit(); break;
         }
     }
 

@@ -237,10 +237,22 @@ public sealed class VirtualDisplays : IDisposable
     }
 
     /// <summary>Windows' display for one of these screens, as Windows has it now; null when it is not on the desktop.</summary>
-    public static DisplayInfo? Find(Screen s, List<DisplayInfo> all) =>
-        s.GdiName != null
-            ? all.Find(d => d.GdiName == s.GdiName && d.DevicePath.ToUpperInvariant().Contains("PSCCDD"))
-            : all.Find(d => d.TargetId == s.TargetId && d.AdapterLuid == s.AdapterLuid);
+    /// <remarks>
+    /// A Parsec screen is found by its monitor (adapter and target) first, and only then by the name Windows gave its
+    /// source when it was made. The name can change while the screen stays: on a GPD Pocket 4 (dann1551, 0.4.20 and
+    /// 0.4.22, 7 and 9 Dec 2026) Windows put a floating screen on the built-in screen's source (\\.\DISPLAY2, a copy
+    /// of it, Duplicate) after the glasses switched to Ultrawide. Found by name it looked gone, so it was made again,
+    /// and Windows copied it again, a dozen times: every screen went black and came back each time.
+    /// </remarks>
+    public static DisplayInfo? Find(Screen s, List<DisplayInfo> all)
+    {
+        if (s.GdiName == null) return all.Find(d => d.TargetId == s.TargetId && d.AdapterLuid == s.AdapterLuid);
+        bool Parsec(DisplayInfo d) => d.DevicePath.ToUpperInvariant().Contains("PSCCDD");
+        return (s.AdapterLuid != 0 || s.TargetId != 0
+                ? all.Find(d => Parsec(d) && d.TargetId == s.TargetId && d.AdapterLuid == s.AdapterLuid)
+                : null)
+            ?? all.Find(d => Parsec(d) && d.GdiName == s.GdiName);
+    }
 
     private void KeepAlive()
     {

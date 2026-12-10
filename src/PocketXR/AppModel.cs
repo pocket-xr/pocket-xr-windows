@@ -325,6 +325,10 @@ public sealed record Shortcut(string Id, string Title, ShortcutKeys Usual, bool 
         new("launcher", "Launcher", ShortcutKeys.CtrlAlt(0x20)),
         new("pocket", "Pocket mode", ShortcutKeys.CtrlAlt(0x4B)),
         new("hands", "Hand tracking", ShortcutKeys.CtrlAlt(0x48)),
+        // A way out that needs nothing on screen: Pocket XR stops and puts this PC's screen, the displays and the
+        // glasses back as they were. Asked for after a tester could not see Task Manager to close it (dann1551,
+        // 9 Dec 2026). Backspace, not Q: Ctrl+Alt is AltGr, and AltGr+Q types @ on German keyboards.
+        new("quit", "Quit and put the screens back", ShortcutKeys.CtrlAlt(0x08)),
     };
 
     public static Shortcut[] All => Defaults;
