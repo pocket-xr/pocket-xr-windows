@@ -125,10 +125,36 @@ internal sealed class PhoneLink : IDisposable
                 var reader = new StreamReader(stream);
                 var writer = new StreamWriter(stream) { AutoFlush = true };
                 JsonObject request = JsonNode.Parse(reader.ReadLine() ?? "{}") as JsonObject ?? new JsonObject();
-                writer.WriteLine(Answer(request).ToJsonString());
+                if (Text(request, "op") == "hello") writer.WriteLine(Signed(reader, writer).ToJsonString());
+                else if (PhoneTokens.UsesV2(Text(request, "token")))
+                {
+                    // A phone that has signed before never sends its bare token, so this is someone else's copy.
+                    Log.P("phone link: a bare token from a phone that uses v2: refused");
+                    writer.WriteLine(No("update Pocket XR").ToJsonString());
+                }
+                else writer.WriteLine(Answer(request).ToJsonString());
             }
             catch (Exception e) { Log.P($"phone link: {e.Message}"); }
         }
+    }
+
+    /// <summary>PC helper protocol v2 (HelperProtocolV2): a nonce out, then one signed request in.</summary>
+    private JsonObject Signed(StreamReader reader, StreamWriter writer)
+    {
+        string nonce = HelperProtocolV2.Nonce();
+        writer.WriteLine(new JsonObject { ["ok"] = true, ["v"] = 2, ["nonce"] = nonce }.ToJsonString());
+        var env = JsonNode.Parse(reader.ReadLine() ?? "{}") as JsonObject ?? new JsonObject();
+        string? body = Text(env, "body"), auth = Text(env, "auth");
+        string? token = PhoneTokens.ByTokenId(Text(env, "id"));
+        if (token == null || body == null || !HelperProtocolV2.Same(HelperProtocolV2.Sign(token, nonce, body), auth))
+        {
+            Log.P("phone link: a v2 request that does not check out: refused");
+            return No("not paired");
+        }
+        if (JsonNode.Parse(body) is not JsonObject request) return No("not paired");
+        PhoneTokens.MarkV2(token);
+        request["token"] = token;
+        return Answer(request);
     }
 
     private static string? Text(JsonObject r, string key) => r[key] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
@@ -261,6 +287,36 @@ internal static class PhoneTokens
     }
 
     public static int Count { get { lock (Gate) return Load().Count; } }
+
+    private static string? TokenOf(JsonNode? p) => p is JsonObject o && o["token"] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
+
+    /// <summary>Protocol v2: the token whose SHA-256 hex is <paramref name="id"/>, or null.</summary>
+    public static string? ByTokenId(string? id)
+    {
+        if (string.IsNullOrEmpty(id)) return null;
+        lock (Gate)
+            foreach (var p in Load())
+                if (TokenOf(p) is { Length: > 0 } t && HelperProtocolV2.Same(HelperProtocolV2.TokenId(t), id)) return t;
+        return null;
+    }
+
+    public static bool UsesV2(string? token)
+    {
+        if (string.IsNullOrEmpty(token)) return false;
+        lock (Gate) return Load().Any(p => TokenOf(p) == token && p!["v2"] is JsonValue v && v.TryGetValue(out bool b) && b);
+    }
+
+    /// <summary>Protocol v2: this phone has signed a request, so its bare token is refused from now on.</summary>
+    public static void MarkV2(string token)
+    {
+        lock (Gate)
+        {
+            var list = Load();
+            if (list.FirstOrDefault(p => TokenOf(p) == token) is not JsonObject o || (o["v2"] is JsonValue v && v.TryGetValue(out bool b) && b)) return;
+            o["v2"] = true;
+            File.WriteAllText(File_, new JsonObject { ["phones"] = list }.ToJsonString());
+        }
+    }
 
     public static string Add(string name)
     {

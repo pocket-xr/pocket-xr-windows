@@ -138,6 +138,79 @@ public sealed class PcHelperLink
         }
     }
 
+    private static string V2File => Path.Combine(PcIdentity.Folder, "helper-v2.json");
+
+    private static bool SpokeV2(Pc pc)
+    {
+        lock (gate)
+            try { return JsonSerializer.Deserialize<Dictionary<string, bool>>(File.ReadAllText(V2File))?.GetValueOrDefault(pc.Name) == true; }
+            catch (Exception) { return false; }
+    }
+
+    private static void NoteV2(Pc pc)
+    {
+        lock (gate)
+        {
+            Dictionary<string, bool> all;
+            try { all = JsonSerializer.Deserialize<Dictionary<string, bool>>(File.ReadAllText(V2File)) ?? new(); }
+            catch (Exception) { all = new(); }
+            if (all.GetValueOrDefault(pc.Name)) return;
+            all[pc.Name] = true;
+            Directory.CreateDirectory(PcIdentity.Folder);
+            File.WriteAllText(V2File, JsonSerializer.Serialize(all));
+        }
+    }
+
+    /// <summary>
+    /// A request that needs this PC's token, by PC helper protocol v2 (HelperProtocolV2): hello, the helper's nonce, then
+    /// the request signed with the token, which itself never crosses the network. A helper too old for v2 gets the old
+    /// request with the token, unless that computer's helper has answered v2 before: then nothing is sent (null).
+    /// </summary>
+    private static JsonObject? Authed(Pc pc, string token, JsonObject request, int waitMs)
+    {
+        bool spokeV2 = false;
+        JsonObject? answer = null;
+        try
+        {
+            using var client = new TcpClient();
+            if (client.ConnectAsync(pc.Address, pc.Port).Wait(2000))
+            {
+                client.ReceiveTimeout = 4000;
+                client.SendTimeout = 2000;
+                var stream = client.GetStream();
+                using var reader = new StreamReader(stream, Encoding.UTF8);
+                void Send(JsonObject o) { byte[] b = Encoding.UTF8.GetBytes(o.ToJsonString() + "\n"); stream.Write(b, 0, b.Length); }
+                Send(new JsonObject { ["op"] = "hello", ["v"] = 2 });
+                var hello = reader.ReadLine() is { } l ? JsonNode.Parse(l) as JsonObject : null;
+                string? nonce = Str(hello, "nonce");
+                if (hello?["v"] is JsonValue hv && hv.TryGetValue(out int v) && v == 2 && nonce is { Length: >= 16 })
+                {
+                    spokeV2 = true;
+                    client.ReceiveTimeout = waitMs;
+                    string body = request.ToJsonString();
+                    Send(new JsonObject { ["v"] = 2, ["id"] = HelperProtocolV2.TokenId(token), ["body"] = body, ["auth"] = HelperProtocolV2.Sign(token, nonce, body) });
+                    answer = reader.ReadLine() is { } a ? JsonNode.Parse(a) as JsonObject : null;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            Log.P($"pc screens: PC helper on {pc.Name}: {e.Message}");
+        }
+        if (spokeV2)
+        {
+            NoteV2(pc);
+            return answer;
+        }
+        if (SpokeV2(pc))
+        {
+            Log.P($"pc screens: PC helper on {pc.Name} answered without v2, though it spoke v2 before: nothing sent");
+            return null;
+        }
+        request["token"] = token;
+        return Ask(pc, request, waitMs);
+    }
+
     private static bool Ok(JsonObject? a) => a?["ok"]?.GetValue<bool>() == true;
     private static string? Str(JsonObject? a, string key) => a?[key] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
 
@@ -157,7 +230,7 @@ public sealed class PcHelperLink
     {
         string? token = TokenFor(pc);
         if (token == null) return null;
-        var a = Ask(pc, new JsonObject { ["op"] = "status", ["token"] = token }, 4000);
+        var a = Authed(pc, token, new JsonObject { ["op"] = "status" }, 4000);
         if (a == null) return null;
         if (!Ok(a))
         {
@@ -174,7 +247,7 @@ public sealed class PcHelperLink
     {
         string? token = TokenFor(pc);
         if (token == null) return "not paired";
-        var a = Ask(pc, new JsonObject { ["op"] = "apollo-pin", ["token"] = token, ["pin"] = pin, ["name"] = ClientName, ["port"] = port }, 50_000);
+        var a = Authed(pc, token, new JsonObject { ["op"] = "apollo-pin", ["pin"] = pin, ["name"] = ClientName, ["port"] = port }, 50_000);
         if (a == null) return "no answer";
         if (Str(a, "why") == "not paired") SaveToken(pc, null);
         return Ok(a) ? null : Str(a, "why") ?? "refused";
@@ -186,6 +259,6 @@ public sealed class PcHelperLink
     {
         string? token = TokenFor(pc);
         if (token == null) return false;
-        return Ok(Ask(pc, new JsonObject { ["op"] = "screen-prepare", ["token"] = token, ["port"] = port, ["width"] = w, ["height"] = h, ["fps"] = fps }, 10_000));
+        return Ok(Authed(pc, token, new JsonObject { ["op"] = "screen-prepare", ["port"] = port, ["width"] = w, ["height"] = h, ["fps"] = fps }, 10_000));
     }
 }
