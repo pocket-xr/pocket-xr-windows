@@ -13,7 +13,12 @@ rules, no account and no paid tier.
 > floating screens' shape in the glasses (portrait screens, fixed in 0.4.10). The XBX A01 is untested. In December
 > 2026 a tester's **XREAL Air** was found over USB but its display, which Windows names "Air", was not taken as the
 > glasses ([#31](https://github.com/pocket-xr/pocket-xr-windows/issues/31), 0.4.16); 0.4.17 takes it, not yet tried
-> with an Air. Other glasses have not been tried yet.
+> with an Air. dann1551 has used an **XREAL One Pro** on a GPD Pocket 4 since December 2026, and his reports led to
+> 0.4.23 to 0.4.28. Axyom got an **XREAL Air 2** working on an ASUS ROG Xbox Ally X, with head tracking through the
+> USB HID switch, after a display name fix that is not in a release yet
+> ([#64](https://github.com/pocket-xr/pocket-xr-windows/pull/64)). corvusmod's **VITURE Luma Ultra** shows hand tracking
+> but no 6DoF yet ([#63](https://github.com/pocket-xr/pocket-xr-windows/issues/63)). Other glasses have not been tried
+> yet.
 > See "Where it stands" below.
 
 ## How it is meant to work
