@@ -85,8 +85,8 @@ So Pocket XR does not carry its own driver yet. The ways, in order:
 | Glasses | Head tracking on Windows | 3D side by side | Notes |
 | --- | --- | --- | --- |
 | XREAL Aura | Seen working (15 November, prototype; the new app: see the results below) | Pocket XR asks for it; **to prove** on Windows | Mike's glasses: the first target |
-| XREAL One, One Pro, One Pro+, 1S | Written, not tried on a PC | Written, not tried on a PC | Follow mode, Stabilizer off, as on Android |
-| XREAL Air family, VITURE | Not written for Windows yet (USB HID) | From the glasses' own menu | The protocols are ported with their checks; the Windows USB reader is not |
+| XREAL One, One Pro, One Pro+, 1S | Seen working by testers: the 1S (18 November) and the One Pro on a GPD Pocket 4 (December) | Written, not confirmed by a tester | Follow mode, Stabilizer off, as on Android |
+| XREAL Air family, XBX, VITURE | USB HID switch in Settings. Seen working on an XBX A01+ (23 November) and an Air 2 (with PR 64, December) | From the glasses' own menu | Other Air and VITURE models not yet tried |
 | Other glasses | None: screens shown flat | No | |
 
 What is sent to the glasses is exactly what the Mac and the Deck send, from the same allow list: 2D and 3D,
