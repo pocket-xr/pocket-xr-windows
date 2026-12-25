@@ -1,0 +1,62 @@
+name: Build
+
+# Builds the Windows download from this source on GitHub's own machine: the checks, Moonlight's stream core, then the
+# same zip scripts/make-release.sh makes on a PC. It publishes nothing and signs nothing.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      # Zig's C compiler, from its PyPI package, held to one version and one file. moonlight-common-c does not build with
+      # 0.12 to 0.16.
+      - name: Get Zig
+        shell: pwsh
+        run: |
+          'ziglang==0.17.1 --hash=sha256:69c3dfc3aff6a297ec4017aa904782c0e450eb988982d7f675d83edce27526fb' | Set-Content "$env:RUNNER_TEMP\zig.txt"
+          python -m pip install --require-hashes --only-binary=:all: --no-deps --target "$env:RUNNER_TEMP\zig" -r "$env:RUNNER_TEMP\zig.txt"
+          if ($LASTEXITCODE -ne 0) { throw "pip failed ($LASTEXITCODE)" }
+
+      - name: Build moonlight-pxr.dll
+        shell: pwsh
+        run: ./native/moonlight/build.ps1 -Zig "$env:RUNNER_TEMP\zig\ziglang\zig.exe"
+
+      - name: Checks and download
+        shell: bash
+        run: DOTNET=dotnet bash scripts/make-release.sh
+
+      - name: The app carries its name and version
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          $exe = Get-Item "dist/PocketXR-Windows-$version/PocketXR.exe"
+          $info = $exe.VersionInfo
+          "Product: $($info.ProductName), version: $($info.ProductVersion)"
+          if ($info.ProductName -ne 'Pocket XR') { throw 'The product name is not Pocket XR' }
+          if (-not $info.ProductVersion.StartsWith($version)) { throw "The product version is not $version" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketXR-Windows
+          path: dist/PocketXR-Windows-*/
+          if-no-files-found: error

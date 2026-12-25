@@ -144,6 +144,9 @@ runs the checks of the shared logic (the same checks as Pocket XR for Mac; no gl
 dotnet build src/PocketXR -c Release
 ```
 
+The [Build workflow](.github/workflows/build.yml) makes the whole download on GitHub's machines, from the same script
+(`scripts/make-release.sh`).
+
 ## Check things without the app
 
 ```
@@ -184,6 +187,12 @@ glasses; and what is not written yet.
   gap between screens in Steady mode and Steady mode being remembered (0.3.0).
 - Dmitriy Cherdantsev, a Pocket XR for Mac tester, for the idea behind Readability (0.4.1, 0.4.6).
 - thaerdr, for the XREAL Air report ([#31](https://github.com/pocket-xr/pocket-xr-windows/issues/31)).
+
+## Code signing policy
+
+Pocket XR for Windows is not signed yet. We are asking [SignPath Foundation](https://signpath.org) to sign it for free. The
+[code signing policy](CODE_SIGNING.md) says who approves releases, what the app sends over the network and how to take
+it off your PC.
 
 ## Licence
 

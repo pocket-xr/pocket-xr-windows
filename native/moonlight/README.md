@@ -11,5 +11,6 @@ Pocket XR's own files here:
 - `pxr_crypto_bcrypt.c`: moonlight-common-c's crypto on Windows' own CNG, in place of `src/PlatformCrypto.c` and
   OpenSSL, so nothing else needs bundling.
 
-Built into `moonlight-pxr.dll` (x64) by `build.ps1`, which uses [Zig](https://ziglang.org)'s C compiler.
+Built into `moonlight-pxr.dll` (x64) by `build.ps1`, which uses [Zig](https://ziglang.org)'s C compiler
+(0.17.1 builds it; 0.12 to 0.16 did not).
 The DLL is copied beside `PocketXR.exe` by the app's build.
