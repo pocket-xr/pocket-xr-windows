@@ -243,6 +243,8 @@ public record struct Glasses
             || n.Contains("RAYNEO") || n.Contains("XBX")) return true;
         string? u = glassesUsbName?.Trim().ToUpperInvariant();
         if (string.IsNullOrEmpty(u) || n.Length == 0) return false;
-        return n == u || (u.Length >= 4 && n.Contains(u));
+        // The XREAL Air 2 names its display "Air 2" and its USB device "XREAL Air 2": the display's name is the
+        // USB name without the maker's. A whole last word group of 4 letters or more, so a plain "Air" monitor is not taken.
+        return n == u || (u.Length >= 4 && n.Contains(u)) || (n.Length >= 4 && u.EndsWith(" " + n));
     }
 }
