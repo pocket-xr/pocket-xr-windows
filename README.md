@@ -190,8 +190,9 @@ glasses; and what is not written yet.
 
 ## Code signing policy
 
-Pocket XR for Windows is not signed yet. The [code signing policy](CODE_SIGNING.md) says who approves releases, what the
-app sends over the network and how to take it off your PC.
+Pocket XR for Windows is not signed yet. We are asking [SignPath Foundation](https://signpath.org) to sign it for free. The
+[code signing policy](CODE_SIGNING.md) says who approves releases, what the app sends over the network and how to take
+it off your PC.
 
 ## Licence
 
