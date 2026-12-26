@@ -19,7 +19,7 @@ rules, no account and no paid tier.
 > ([#64](https://github.com/pocket-xr/pocket-xr-windows/pull/64)). corvusmod's **VITURE Luma Ultra** shows hand tracking
 > but no 6DoF yet ([#63](https://github.com/pocket-xr/pocket-xr-windows/issues/63)): it sends a PC no motion stream
 > Pocket XR can read. On 25 December 2026 a tester's **VITURE Pro** gave no head tracking with 0.4.29; the protocol it
-> speaks is written since, not in a release yet and not yet tried on a PC. Other glasses have not been tried yet.
+> speaks is in 0.4.30, not yet tried on a PC. Other glasses have not been tried yet.
 > See "Where it stands" below.
 
 ## How it is meant to work
@@ -129,7 +129,7 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
 - PC screens and the host use Moonlight's stream core, `native/moonlight` (moonlight-common-c, GPL-3.0), built into
   `moonlight-pxr.dll` with Zig's C compiler by `native/moonlight/build.ps1`.
 
-What is new in each version: [docs/release-notes-0.4.29.md](docs/release-notes-0.4.29.md) and the notes beside it.
+What is new in each version: [docs/release-notes-0.4.30.md](docs/release-notes-0.4.30.md) and the notes beside it.
 
 ## Build
 
