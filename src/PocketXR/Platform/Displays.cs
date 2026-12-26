@@ -365,6 +365,33 @@ public static class Displays
         return found.OrderByDescending(s => s.Item1 * s.Item2).ToList();
     }
 
+    /// <summary>Every size and refresh rate [gdiName] offers now, largest and fastest first, without repeats.</summary>
+    public static List<DisplayMode> OfferedModes(string gdiName)
+    {
+        var found = new HashSet<DisplayMode>();
+        var dm = new DevMode { dmSize = (ushort)Marshal.SizeOf<DevMode>(), dmDeviceName = "", dmFormName = "" };
+        for (int i = 0; i < 5000 && EnumDisplaySettingsW(gdiName, i, ref dm); i++)
+            found.Add(new DisplayMode((int)dm.dmPelsWidth, (int)dm.dmPelsHeight, (int)dm.dmDisplayFrequency));
+        return found.OrderByDescending(m => m.Width * m.Height).ThenByDescending(m => m.Hz).ToList();
+    }
+
+    /// <summary>
+    /// Shows [gdiName] in exactly [mode], tested first, without writing it to Windows' own settings. 0 when done, else
+    /// Windows' answer, with the display left as it was.
+    /// </summary>
+    public static int SetModeForNow(string gdiName, DisplayMode mode)
+    {
+        var dm = new DevMode { dmSize = (ushort)Marshal.SizeOf<DevMode>(), dmDeviceName = "", dmFormName = "" };
+        if (!EnumDisplaySettingsW(gdiName, -1, ref dm)) return -1;
+        dm.dmPelsWidth = (uint)mode.Width;
+        dm.dmPelsHeight = (uint)mode.Height;
+        dm.dmDisplayFrequency = (uint)mode.Hz;
+        dm.dmFields = 0x80000 | 0x100000 | 0x400000; // width, height, frequency
+        const uint CdsTest = 0x2;
+        int r = ChangeDisplaySettingsExW(gdiName, ref dm, IntPtr.Zero, CdsTest, IntPtr.Zero);
+        return r != 0 ? r : ChangeDisplaySettingsExW(gdiName, ref dm, IntPtr.Zero, 0, IntPtr.Zero);
+    }
+
     // Windows' per-display scale (Settings, Display, Scale): DisplayConfigGetDeviceInfo and SetDeviceInfo with types
     // -3 and -4, not in Windows' headers but stable since Windows 10 (the SetDPI tool and others use them). Counted in
     // steps from the display's recommended scale (ScreenLook.RelFor).

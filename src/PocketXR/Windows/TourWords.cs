@@ -240,7 +240,7 @@ public static class TourWords
         void Rule() => rows.Children.Add(new Border { Height = 1, Background = Theme.Hairline, Margin = new Thickness(16, 0, 16, 0) });
 
         // The glasses: plugged in or not, and what is known for them on a PC.
-        string? support = connected && Tour.Support(state.Glasses?.Family) is TourSupport s ? TourCopy.Support(s, name) : null;
+        string? support = connected && Tour.Support(state.Glasses) is TourSupport s ? TourCopy.Support(s, name) : null;
         rows.Children.Add(SetupRow(connected, false, TourCopy.GlassesTitle,
             connected ? TourCopy.GlassesConnected(name) : TourCopy.GlassesUnplugged, support, out _));
         Rule();

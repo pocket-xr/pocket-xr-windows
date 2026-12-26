@@ -92,6 +92,7 @@ public sealed class HeadFusion
     private bool recentreFollowsTilt = false;
     private readonly ImuClock clock = new();
     private HeadSample? newest;
+    private double? poseAt; // when the last ReportPose came
     private Action<HeadSample>? sink;
 
     /// <summary>Recentres made so far (the first sample's and the one when the bias is first known count too).</summary>
@@ -146,6 +147,37 @@ public sealed class HeadFusion
         }
         // Outside the lock, so the receiver may call back into the fusion.
         if (made is HeadSample done && to != null) to(done);
+    }
+
+    /// <summary>
+    /// The head's orientation from a source that already gives it (PoseProtocol): world from head. There is nothing to
+    /// fuse and no bias to learn; the recentre and the view work on it as on the fusion's own.
+    /// </summary>
+    public void ReportPose(Quat orientation, double? arrived = null)
+    {
+        double now = arrived ?? SystemUptime;
+        HeadSample made;
+        Action<HeadSample>? to;
+        lock (gate)
+        {
+            double dt = poseAt is double last ? now - last : double.PositiveInfinity;
+            // Poses that arrive in one go have no time between them: the rate stays until one that has.
+            if (dt >= 0.1 || dt < 0) LastGyro = Vec3.Zero;
+            else if (dt >= 0.001) LastGyro = VitureGen1Framer.TurnRate(q, orientation, dt);
+            Count += 1;
+            q = orientation.Normalized;
+            poseAt = now;
+            BiasReady = true;
+            if (wantRecentre)
+            {
+                ApplyRecentre();
+                wantRecentre = false;
+            }
+            made = new HeadSample(orientation: Relative(), rate: LastGyro, hostTime: now, recentres: Recentres);
+            newest = made;
+            to = sink;
+        }
+        to?.Invoke(made);
     }
 
     /// <summary>The fusion's step for one sample (the lock is held). True when the orientation moved on with it.</summary>

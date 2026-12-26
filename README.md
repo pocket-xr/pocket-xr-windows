@@ -17,8 +17,9 @@ rules, no account and no paid tier.
 > 0.4.23 to 0.4.28. Axyom got an **XREAL Air 2** working on an ASUS ROG Xbox Ally X, with head tracking through the
 > USB HID switch, after a display name fix that is not in a release yet
 > ([#64](https://github.com/pocket-xr/pocket-xr-windows/pull/64)). corvusmod's **VITURE Luma Ultra** shows hand tracking
-> but no 6DoF yet ([#63](https://github.com/pocket-xr/pocket-xr-windows/issues/63)). Other glasses have not been tried
-> yet.
+> but no 6DoF yet ([#63](https://github.com/pocket-xr/pocket-xr-windows/issues/63)): it sends a PC no motion stream
+> Pocket XR can read. On 25 December 2026 a tester's **VITURE Pro** gave no head tracking with 0.4.29; the protocol it
+> speaks is written since, not in a release yet and not yet tried on a PC. Other glasses have not been tried yet.
 > See "Where it stands" below.
 
 ## How it is meant to work

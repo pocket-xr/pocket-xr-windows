@@ -152,6 +152,10 @@ public static class Tour
         }
     }
 
+    /// <summary>As by family, but for the Luma Ultra, which has no head tracking on a PC (Glasses.IsLumaUltra).</summary>
+    public static TourSupport? Support(Glasses? glasses) =>
+        glasses?.IsLumaUltra == true ? TourSupport.ScreensOnly : Support(glasses?.Family);
+
     // ---- the pictures' beats ----
 
     public const double ScreensLoop = 9.0;

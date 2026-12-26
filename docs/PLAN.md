@@ -86,7 +86,8 @@ So Pocket XR does not carry its own driver yet. The ways, in order:
 | --- | --- | --- | --- |
 | XREAL Aura | Seen working (15 November, prototype; the new app: see the results below) | Pocket XR asks for it; **to prove** on Windows | Mike's glasses: the first target |
 | XREAL One, One Pro, One Pro+, 1S | Seen working by testers: the 1S (18 November) and the One Pro on a GPD Pocket 4 (December) | Written, not confirmed by a tester | Follow mode, Stabilizer off, as on Android |
-| XREAL Air family, XBX, VITURE | USB HID switch in Settings. Seen working on an XBX A01+ (23 November) and an Air 2 (with PR 64, December) | From the glasses' own menu | Other Air and VITURE models not yet tried |
+| XREAL Air family, XBX, VITURE | USB HID switch in Settings. Seen working on an XBX A01+ (23 November) and an Air 2 (with PR 64, December) | From the glasses' own menu | Other Air and VITURE models not yet tried. The VITURE Pro sent nothing up to 0.4.29, which asked in the Beast's protocol; its own protocol is written since, not yet tried on a PC |
+| VITURE Luma Ultra | None by itself: no HID motion stream, only VITURE's closed SDK works out its pose. Pocket XR listens for a separate glasses bridge that sends it (PoseProtocol, turn only), not yet tried | From the glasses' own menu | Asked for 1920 x 1200 when it comes up in 1080p; not yet tried on a PC |
 | Other glasses | None: screens shown flat | No | |
 
 What is sent to the glasses is exactly what the Mac and the Deck send, from the same allow list: 2D and 3D,

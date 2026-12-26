@@ -80,6 +80,20 @@ public static class GlassesOptics
     }
 
     /// <summary>
+    /// Each eye's vertical field for the picture the glasses show now, [width] by [height]. The figures above are for a
+    /// 16:9 picture. VITURE's 1920 x 1200 glasses showing all of their panel have the same width of view and more above
+    /// and below, so their field grows with the height; without this everything would be drawn a ninth too large.
+    /// </summary>
+    public static double FovYDeg(Glasses? glasses, int width, int height)
+    {
+        double fov = FovYDeg(glasses);
+        if (glasses?.Family != GlassesFamily.Viture || width <= 0 || height <= 0) return fov;
+        double aspect = (double)width / height / (IsSideBySide(width, height) ? 2 : 1);
+        double taller = 16.0 / 9 / aspect;
+        return taller <= 1 ? fov : 2 * Math.Atan(Math.Tan(fov * Math.PI / 360) * taller) * 180 / Math.PI;
+    }
+
+    /// <summary>
     /// Side by side when the picture is at least 3.2 times as wide as tall (the Android rule): 3840 x 1080 is, a
     /// 21:9 ultrawide is not.
     /// </summary>
