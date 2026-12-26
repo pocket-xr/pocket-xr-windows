@@ -15,6 +15,7 @@ public static class SixScreensChecks
 {
     public static void Run()
     {
+        Buffers();
         Counts();
         DriverLimits();
         Settings();
@@ -210,5 +211,23 @@ public static class SixScreensChecks
                 if (yaw > 0.01 && pitch > 0.01) return true;
             }
         return false;
+    }
+
+    /// <summary>The request to SudoVDA is sent with more room only while the driver says it is too small.</summary>
+    private static void Buffers()
+    {
+        int asked = 0;
+        (int Error, int Place) Driver(int needsIn, int needsOut, int first = 0, int otherwise = 0)
+        {
+            asked = 0;
+            return DriverBuffers.Ask(first, (i, o) => { asked++; return i < needsIn || o < needsOut ? DriverBuffers.TooSmall : otherwise; });
+        }
+        Check.That(Driver(56, 12) == (0, 0) && asked == 1, "the driver Pocket XR was written for is asked once, as before");
+        Check.That(Driver(56, 16) == (0, 1), "one that answers more gets room for it, with the request unchanged");
+        (int error, int place) = Driver(68, 12);
+        Check.That(error == 0 && DriverBuffers.Sizes[place].Input == 72, "one that wants more gets the first size it takes");
+        Check.That(Driver(68, 12, first: place) == (0, place) && asked == 1, "and the next screen starts there");
+        Check.That(Driver(56, 12, otherwise: 5) == (5, 0) && asked == 1, "any other refusal is not asked again");
+        Check.That(Driver(5000, 12).Error == DriverBuffers.TooSmall && asked == DriverBuffers.Sizes.Count, "and it ends");
     }
 }

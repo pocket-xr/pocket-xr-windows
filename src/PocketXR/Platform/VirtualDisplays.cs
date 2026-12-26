@@ -67,6 +67,9 @@ public sealed class VirtualDisplays : IDisposable
     private static readonly uint IoctlAdd = Ctl(0x800), IoctlRemove = Ctl(0x801), IoctlGetWatchdog = Ctl(0x803),
         IoctlPing = Ctl(0x888), IoctlGetVersion = Ctl(0x8FF);
 
+    /// <summary>The place in DriverBuffers.Sizes the installed SudoVDA last took, so later screens start there.</summary>
+    private static int bufferPlace;
+
     private readonly SafeFileHandle device;
     /// <summary>Parsec: a second connection to the driver for the keep-alive alone. Adding a display takes Parsec about
     /// 3 s, and a keep-alive sent on the same connection waited behind it; Parsec then dropped a screen (seen on the
@@ -175,17 +178,31 @@ public sealed class VirtualDisplays : IDisposable
             // The same id each run for the same screen, so Windows remembers where the person put it.
             // idOffset: the host's screens (PcHost) take ids of their own, apart from the floating screens'.
             var id = new Guid(0x504B5852, 0x5343, 0x524E, 0x80, 0, 0, 0, 0, 0, 0, (byte)(i + 1 + idOffset));
-            var input = new byte[56];
+            var input = new byte[DriverBuffers.Input];
             BitConverter.TryWriteBytes(input.AsSpan(0, 4), (uint)width);
             BitConverter.TryWriteBytes(input.AsSpan(4, 4), (uint)height);
             BitConverter.TryWriteBytes(input.AsSpan(8, 4), (uint)refreshHz);
             id.TryWriteBytes(input.AsSpan(12, 16));
             Encoding.ASCII.GetBytes(idOffset == 0 ? $"Pocket XR {i + 1}" : $"PXR host {i + 1}").CopyTo(input.AsSpan(28, 13));
             Encoding.ASCII.GetBytes($"PXR{i + 1 + idOffset:D4}").CopyTo(input.AsSpan(42, 13));
-            var output = new byte[12];
-            if (!Io(h, IoctlAdd, input, output, out _))
+            byte[] output = Array.Empty<byte>();
+            uint answered = 0;
+            int before = bufferPlace;
+            (int error, bufferPlace) = DriverBuffers.Ask(before, (inSize, outSize) =>
             {
-                why = $"the driver refused screen {i + 1}: error {Marshal.GetLastWin32Error()}";
+                var request = new byte[inSize];
+                input.CopyTo(request, 0);
+                output = new byte[outSize];
+                return Io(h, IoctlAdd, request, output, out answered) ? 0 : Marshal.GetLastWin32Error();
+            });
+            (int Input, int Output) sizes = DriverBuffers.Sizes[bufferPlace];
+            if (bufferPlace != before)
+                Log.P($"virtual displays: SudoVDA found {DriverBuffers.Sizes[before].Input} bytes in and {DriverBuffers.Sizes[before].Output} back too small; " +
+                    $"{(error == 0 ? "it took" : $"error {error} at")} {sizes.Input} in and {sizes.Output} back{(error == 0 ? $", and answered {answered}" : "")}");
+            if (error != 0)
+            {
+                bufferPlace = 0;
+                why = $"the driver refused screen {i + 1}: error {error}";
                 if (keepSome && made.screens.Count > 0) return made;
                 made.Dispose();
                 return null;

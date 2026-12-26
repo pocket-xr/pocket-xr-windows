@@ -66,7 +66,7 @@ public static class GlassesReport
         }
         else if (g.IsLumaUltra)
         {
-            tracking = "none on a PC: the Luma Ultra has no HID motion stream, only VITURE's own software reads it";
+            tracking = "none on a PC by itself: the Luma Ultra has no HID motion stream; a separate glasses bridge can send its head pose (untested)";
         }
         else if (g.IsVitureGen1)
         {

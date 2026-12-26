@@ -55,6 +55,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     private HeadPose? headPose;
     private ImuReader? imu;
     private HidImuReader? hidImu;
+    /// <summary>The Luma Ultra's head pose, from a separate glasses bridge when one runs.</summary>
+    private PoseReader? poseReader;
     private SettingsControl? settings;
     private SettingsControl.State settingsState = new();
     private Render.GlassesPicture? picture;
@@ -689,6 +691,16 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             Log.P($"head tracking: paused, the glasses' own buttons are in use ({g.Name})");
             return;
         }
+        if (g.IsLumaUltra)
+        {
+            var poses = new HeadFusion(g.Axes);
+            fusion = poses;
+            headPose = new HeadPose(poses);
+            SetScrollRange();
+            poseReader = new PoseReader(q => poses.ReportPose(q));
+            poseReader.Start();
+            return;
+        }
         if (!g.NetworkImu && !useHid)
         {
             Log.P(g.HidImu
@@ -751,6 +763,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         imu = null;
         hidImu?.Stop();
         hidImu = null;
+        poseReader?.Stop();
+        poseReader = null;
         fusion = null;
         headPose = null;
         State.TrackingOn = false;
@@ -1485,7 +1499,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
                 if (mirrored != null) parts.Add("showing this PC's screen");
                 if (State.Steady) parts.Add("Steady mode");
                 else if (State.TrackingOn) parts.Add("head tracking on");
-                else if (headPose != null) parts.Add("head tracking starting");
+                else if (headPose != null && poseReader == null) parts.Add("head tracking starting");
                 // Glasses whose head tracking is the USB HID switch, with it off: say where it is (it is off by
                 // default, and a tester's XBX report read only "0 reports a second via nothing", 22 Nov 2026).
                 else if (glasses is Glasses gh && gh.HidImu && !gh.NetworkImu && !Store.S.HidTracking)
@@ -1776,7 +1790,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         List<UsbDeviceInfo> usb = UsbDevices.List();
         List<DisplayInfo> listed = Displays.List();
         List<string> shown = listed.Select(d => $"{(d.Name.Length > 0 ? d.Name : d.GdiName)}: {d.Width} x {d.Height}, {Math.Round(d.RefreshHz)} Hz ({Displays.Why(d, listed)})").ToList();
-        string tracking = $"{State.ImuHz} reports a second via {imu?.ConnectedVia ?? hidImu?.ConnectedVia ?? "nothing"}, bias {(State.BiasReady ? "learnt" : "learning")}";
+        string tracking = $"{State.ImuHz} reports a second via {imu?.ConnectedVia ?? hidImu?.ConnectedVia ?? poseReader?.ConnectedVia ?? "nothing"}, bias {(State.BiasReady ? "learnt" : "learning")}";
+        if (poseReader != null) tracking += $"; glasses bridge: {poseReader.Note}";
         // USB HID glasses: whether the switch is on, and what the reader is doing (an XBX report could not tell).
         if (glasses is Glasses gh && gh.HidImu && !gh.NetworkImu)
             tracking += Store.S.HidTracking
@@ -2086,6 +2101,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         displays?.Dispose();
         imu?.Stop();
         hidImu?.Stop();
+        poseReader?.Stop();
         settings?.Stop();
         messages?.Dispose();
         showSignal?.Dispose();

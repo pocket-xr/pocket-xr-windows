@@ -18,6 +18,35 @@ public static class VitureGen1Checks
         Motion();
         Models();
         PanelMode();
+        Poses();
+    }
+
+    /// <summary>A glasses bridge's poses (PoseProtocol), into the view.</summary>
+    private static void Poses()
+    {
+        static byte[] Packet(double yaw, double pitch, double roll)
+        {
+            var b = new byte[52];
+            new[] { 0, 0, 0, yaw, pitch, roll }.SelectMany(BitConverter.GetBytes).ToArray().CopyTo(b, 0);
+            return b;
+        }
+        static Vec3 Ahead(byte[] p) => PoseProtocol.Read(p)!.Value.Rotate(new Vec3(0, 0, -1));
+        Check.That(PoseProtocol.Read(Packet(0, 0, 0)) is Quat level && VitureGen1Protocol.AngleBetween(level, Quat.Identity) < 1e-9, "a level pose is no turn");
+        Vec3 left = Ahead(Packet(90, 0, 0)), down = Ahead(Packet(0, 30, 0));
+        Check.That(Near(left.X, -1, 1e-9) && Near(left.Z, 0, 1e-9), "yaw 90 looks left");
+        Check.That(Near(down.Y, -0.5, 1e-9) && Near(down.X, 0, 1e-9), "pitch 30 looks down 30 degrees");
+        Check.That(PoseProtocol.Read(Packet(0, 0, 30)) is Quat roll && VitureGen1Protocol.AngleBetween(roll, Quat.AboutZ(-30 * Rad)) < 1e-9, "roll is about the head's front");
+        Check.That(PoseProtocol.Read(Packet(0, 0, 0).AsSpan(0, 47)) == null && PoseProtocol.Read(Packet(double.NaN, 0, 0)) == null, "short or broken packets are refused");
+
+        var f = new HeadFusion(Ultra.Axes);
+        for (int i = 0; i <= 30; i++) f.ReportPose(PoseProtocol.Orientation(100 + i, 0, 0), arrived: i * 0.01);
+        Check.That(Near(f.View().Yaw / Rad, 30, 1e-6), "the first pose is straight ahead, and a turn from it turns the view");
+        Check.That(Near(f.LastGyro.Y, 100 * Rad, 1e-6) && f.Latest() is HeadSample s && Near(s.HostTime, 0.3, 1e-9), "with its rate, for the prediction");
+        f.ReportPose(PoseProtocol.Orientation(130, 0, 0), arrived: 0.3);
+        Check.That(Near(f.LastGyro.Y, 100 * Rad, 1e-6), "two poses at one time do not make a rate");
+        f.Recentre();
+        f.ReportPose(PoseProtocol.Orientation(130, 0, 0), arrived: 0.31);
+        Check.That(Near(f.View().Yaw, 0, 1e-9), "and a recentre works");
     }
 
     private static void Protocol()
