@@ -431,6 +431,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             picture?.Dispose();
             picture = null;
             glassesDisplay = null;
+            tallModeAsked = Now - tallModeAt < TallModeSettleS;
             mirrored = null;
             State.ShowingOwnScreen = false;
             State.DisplayText = null;
@@ -444,6 +445,11 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         glassesGoneSince = null;
         lastNoDisplay = "";
         State.DisplayWhy = null;
+        if (AskTallMode(screen))
+        {
+            all = Displays.List();
+            screen = Displays.Glasses(all) ?? screen;
+        }
         framePeriod = 1.0 / Math.Max(screen.RefreshHz, 30);
         State.DisplayText = $"{screen.Width} x {screen.Height}, {Math.Round(screen.RefreshHz)} Hz";
         State.Stereo = GlassesOptics.IsSideBySide(screen.Width, screen.Height);
@@ -541,6 +547,34 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         UpdateStatus();
     }
 
+    /// <summary>The glasses' display has been looked at for its taller mode since it appeared.</summary>
+    private bool tallModeAsked;
+    /// <summary>When the taller mode was last asked for. Glasses whose display or USB goes away within TallModeSettleS of
+    /// that are not asked again when they come back, or a pair that drops out on the change would go round for ever.</summary>
+    private double tallModeAt = double.NegativeInfinity;
+    private const double TallModeSettleS = 30;
+
+    /// <summary>
+    /// VITURE's 1920 x 1200 glasses that came up in 1920 x 1080 are asked for all of their panel (GlassesPanelMode). Once
+    /// each time their display appears, so a size chosen in Windows' Settings after that stays. True when it changed.
+    /// </summary>
+    private bool AskTallMode(DisplayInfo screen)
+    {
+        if (tallModeAsked || standIn != null || glasses is not Glasses g || !GlassesPanelMode.TallProducts.Contains(g.Product) || g.Family != GlassesFamily.Viture) return false;
+        List<DisplayMode> offered = Displays.OfferedModes(screen.GdiName);
+        string list = string.Join(", ", offered.Where(m => m.Width >= 1920).Select(m => $"{m.Width}x{m.Height}@{m.Hz}"));
+        var now = new DisplayMode(screen.Width, screen.Height, (int)Math.Round(screen.RefreshHz));
+        DisplayMode? better = GlassesPanelMode.Better(g, now, offered);
+        if (better is DisplayMode && !MayChangeDisplays("show the glasses' full height")) return false;
+        tallModeAsked = true;
+        Log.P($"glasses display modes: {(list.Length > 0 ? list : "none listed at 1920 wide or more")}");
+        if (better is not DisplayMode m) return false;
+        tallModeAt = Now;
+        int r = Displays.SetModeForNow(screen.GdiName, m);
+        Log.P($"glasses display: asked for {m.Width}x{m.Height} at {m.Hz} Hz instead of {now.Width}x{now.Height} at {now.Hz} Hz: {(r == 0 ? "done" : $"refused ({r}), left as it was")}");
+        return r == 0;
+    }
+
     private DisplayInfo? StandIn(List<DisplayInfo> all)
     {
         if (standIn == null) return null;
@@ -575,6 +609,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         settings = null;
         settingsState = new SettingsControl.State();
         glasses = g;
+        tallModeAsked = Now - tallModeAt < TallModeSettleS;
         State.Glasses = g;
         State.GlassesName = g?.Name;
         State.SteadyAvailable = g?.SteadyCapable ?? false;
@@ -1124,7 +1159,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         var aspects = new List<double>();
         for (int i = 0; i < count; i++)
             aspects.Add(i < shownScreens.Count ? (double)shownScreens[i].Width / Math.Max(shownScreens[i].Height, 1) : 16.0 / 9);
-        double fov = GlassesOptics.FovYDeg(glasses);
+        double fov = glassesDisplay != null ? GlassesOptics.FovYDeg(glasses, glassesDisplay.Width, glassesDisplay.Height) : GlassesOptics.FovYDeg(glasses);
         double wholeAspect = glassesDisplay != null ? (double)glassesDisplay.Width / Math.Max(glassesDisplay.Height, 1) : 16.0 / 9;
         PanelPlacement[] placed;
         if (State.Steady)

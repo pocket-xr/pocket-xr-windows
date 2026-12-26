@@ -607,6 +607,9 @@ public static class SettingsPanes
             new SettingsRow("XREAL Air family, XBX A01 and VITURE", "Head tracking with the experimental switch above. Untested on a PC.",
                 Kit.Chip("Experimental")),
             Kit.Divider(),
+            new SettingsRow("VITURE Luma Ultra", "Screens shown without head tracking: these glasses give a PC no motion stream Pocket XR can read.",
+                Kit.Chip("Screens only")),
+            Kit.Divider(),
             new SettingsRow("Other glasses", "Screens shown without head tracking. Not tried on a PC yet.",
                 Kit.Chip("Screens only")));
 

@@ -64,6 +64,14 @@ public static class GlassesReport
         {
             tracking = $"USB HID, the Air family's stream on interface {AirImuProtocol.ImuInterface(g.Product)} (untested on a PC)";
         }
+        else if (g.IsLumaUltra)
+        {
+            tracking = "none on a PC: the Luma Ultra has no HID motion stream, only VITURE's own software reads it";
+        }
+        else if (g.IsVitureGen1)
+        {
+            tracking = $"USB HID, first generation VITURE: commands to interface {VitureGen1Protocol.McuInterface}, motion from interface {VitureGen1Protocol.ImuInterface} (experimental, untested on a PC)";
+        }
         else if (g.Family == GlassesFamily.Viture)
         {
             tracking = "USB HID, VITURE's own protocol (experimental, untested on a PC)";
@@ -173,6 +181,7 @@ public static class GlassesReport
     /// <summary>How a glasses maker's USB device carries head tracking (Pocket XR's HeadImuTransport.choose).</summary>
     internal static string Transport(UsbDeviceInfo u)
     {
+        if (u.Vendor == Glasses.Viture && Glasses.LumaUltraProducts.Contains(u.Product)) return "none Pocket XR can read";
         if (u.Vendor == Glasses.Viture) return "USB HID, VITURE's own protocol (experimental)";
         if (u.Vendor != Glasses.Xreal) return "not known from the USB device";
         if (Glasses.Aura.Contains(u.Product) || Glasses.OneFamily.ContainsKey(u.Product) || u.InterfaceClasses.Contains(0x02))

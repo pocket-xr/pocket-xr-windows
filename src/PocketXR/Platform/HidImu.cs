@@ -21,11 +21,14 @@ namespace PocketXR.Platform;
 /// Which HID device: the Air's IMU is USB interface 3 (2 on the Air 2 Ultra, 1 on the XBX A01 and A01+). On Windows each USB interface of the
 /// glasses is its own HID device, and its path says which interface it is ("&amp;mi_03"), so the IMU's own interface is
 /// found by that and the glasses' other HID interfaces are left alone. VITURE: the Beast's interface 5 first, then
-/// each other HID device of the glasses in turn, as the Deck does. Every candidate seen is logged, so a tester's log
+/// each other HID device of the glasses in turn, as the Deck does. First generation VITURE glasses (the Pro XR, Pro,
+/// Luma, Luma Pro, Luma XR; Glasses.IsVitureGen1) speak another protocol on two HID devices at once: commands to
+/// interface 1, motion from interface 0 (VitureGen1Protocol, after the Mac's reader). Every candidate seen is logged, so a tester's log
 /// shows what the PC listed.
 ///
-/// What is written to the glasses: only the Air's stream command (0x19, start or stop) and VITURE's raw stream
-/// command (0x0301, start or stop), exactly as AirImuProtocol and VitureImuProtocol build them; and on the XBX A01 and
+/// What is written to the glasses: only the Air's stream command (0x19, start or stop), VITURE's raw stream command
+/// (0x0301, start or stop) and the first generation's motion command (0x15, start or stop), exactly as
+/// AirImuProtocol, VitureImuProtocol and VitureGen1Protocol build them; and on the XBX A01 and
 /// A01+, only if interface 1 stays silent, the MCU's start-up handshake and heartbeat on interface 0 (AirImuProtocol's
 /// MCU part, from Pocket XR for Steam Deck 0.6.1). Nothing else.
 ///
@@ -122,6 +125,10 @@ public sealed class HidImuReader
             {
                 streamed = TryAir(found);
             }
+            else if (glasses.IsVitureGen1)
+            {
+                streamed = TryGen1(found);
+            }
             else
             {
                 foreach (Candidate c in order)
@@ -135,7 +142,7 @@ public sealed class HidImuReader
                     }
                 }
             }
-            if (!streamed && !stopped) note = $"no interface sent samples ({found.Count} HID devices listed); trying again";
+            if (!streamed && !stopped && !glasses.IsVitureGen1) note = $"no interface sent samples ({found.Count} HID devices listed); trying again";
             if (!streamed && !stopped) Log.P($"hid imu: no interface sent samples; trying again in {(air && AirImuProtocol.IsXbx(glasses.Product) ? 10 : 3)} s");
             Wait(streamed ? 1.0 : air && AirImuProtocol.IsXbx(glasses.Product) ? 10.0 : 3.0);
         }
@@ -178,6 +185,208 @@ public sealed class HidImuReader
     {
         mcu?.Stop();
         mcu = null;
+    }
+
+    // MARK: first generation VITURE, two HID devices at once
+
+    /// <summary>With no motion this long after a start, the start is built the other way and sent again (as on the Mac).</summary>
+    private const double Gen1ResendSeconds = 3.0;
+    /// <summary>Starts sent before giving up for now: each way twice.</summary>
+    private const int Gen1Starts = 4;
+
+    /// <summary>Finds the motion and the command device, and reads until the stream ends or Stop(). True if samples came.</summary>
+    private bool TryGen1(List<Candidate> found)
+    {
+        List<Candidate> mine = found.Where(c => c.Product == glasses.Product).ToList();
+        Candidate? motion = mine.Find(c => c.Interface == VitureGen1Protocol.ImuInterface);
+        Candidate? commands = mine.Find(c => c.Interface == VitureGen1Protocol.McuInterface);
+        if (motion == null || commands == null)
+        {
+            note = $"first generation VITURE glasses need HID interfaces 0 and 1; Windows lists {mine.Count} of theirs";
+            return false;
+        }
+        using HidPipe? imu = HidPipe.Open(motion, out int imuError), mcu = HidPipe.Open(commands, out int mcuError);
+        if (imu == null || mcu == null)
+        {
+            Candidate c = imu == null ? motion : commands;
+            int error = imu == null ? imuError : mcuError;
+            note = $"could not open interface {c.Interface} (error {error})";
+            Log.P($"hid imu: could not open {c.Line}: {(error is 5 or 32 ? "Windows did not allow it (another app, such as the glasses maker's own, may hold the device)" : $"error {error}")}");
+            return false;
+        }
+        var framer = new VitureGen1Framer();
+        var variant = VitureGen1Variant.Webxr;
+        int counter = 0, starts = 0, taken = 0, logged = 0, answers = 0;
+        long startedAt = 0, lastSample = 0;
+
+        bool Start()
+        {
+            bool ok = mcu.Write(VitureGen1Protocol.ImuOn(counter++, variant), out int error);
+            starts++;
+            startedAt = Stopwatch.GetTimestamp();
+            Log.P($"hid imu: first generation VITURE start (command 0x15, {variant.Label()}) to interface 1: {(ok ? "written" : $"not written: error {error}")}");
+            if (!ok) note = $"the start command was not accepted by interface 1 (error {error})";
+            return ok;
+        }
+
+        bool removed = false;
+        try
+        {
+            long drainUntil = Stopwatch.GetTimestamp() + (long)(0.3 * Stopwatch.Frequency);
+            while (Stopwatch.GetTimestamp() < drainUntil && imu.Read(50) is { Length: > 0 }) { }
+            if (!Start()) return false;
+            note = "first generation VITURE: motion asked for on interface 1, waiting for it on interface 0";
+            while (!stopped)
+            {
+                byte[]? report = imu.Read(250);
+                if (report is { Length: 0 })
+                {
+                    removed = true;
+                    Log.P("hid imu: the glasses were unplugged");
+                    break;
+                }
+                if (report != null)
+                {
+                    if (logged++ < 12) Log.P($"hid imu: interface 0 read {AirImuProtocol.HexStart(report)}");
+                    ulong hostNs = (ulong)(Stopwatch.GetTimestamp() * (1_000_000_000.0 / Stopwatch.Frequency));
+                    if (framer.Sample(report, hostNs) is ImuSample sample)
+                    {
+                        lastSample = Stopwatch.GetTimestamp();
+                        Interlocked.Increment(ref samples);
+                        if (taken++ == 0)
+                        {
+                            lock (gate) connectedVia = $"USB HID ({glasses.Name}, first generation VITURE)";
+                            note = $"samples arriving on interface 0 (start built as {variant.Label()})";
+                            Log.P($"hid imu: first generation VITURE samples arriving from {motion.Line}, start built as {variant.Label()}");
+                        }
+                        onSample(sample);
+                    }
+                }
+                if (taken > 0)
+                {
+                    if (Stopwatch.GetElapsedTime(lastSample).TotalSeconds < 2.0) continue;
+                    Log.P($"hid imu: no samples for 2 s ({taken} read, {framer.ClockLine}); starting over");
+                    return true;
+                }
+                // Until motion comes, the glasses' answers to the start are logged too.
+                if (answers < 12 && mcu.Read(20) is { Length: > 0 } answer)
+                {
+                    answers++;
+                    Log.P($"hid imu: interface 1 answered {AirImuProtocol.HexStart(answer)}");
+                }
+                if (Stopwatch.GetElapsedTime(startedAt).TotalSeconds < Gen1ResendSeconds) continue;
+                if (starts >= Gen1Starts)
+                {
+                    note = $"first generation VITURE: the start sent {starts} times, both ways, but no motion came on interface 0 ({framer.Other + framer.Bad} other reports, {answers} answers)";
+                    Log.P($"hid imu: {note}");
+                    return false;
+                }
+                variant = variant.Other();
+                if (!Start()) return false;
+            }
+            return taken > 0;
+        }
+        finally
+        {
+            if (!removed) mcu.Write(VitureGen1Protocol.ImuOff(counter, variant), out _);
+            lock (gate) connectedVia = null;
+        }
+    }
+
+    /// <summary>One HID device open for reading and writing, with reads that can be waited on. Used from one thread.</summary>
+    private sealed class HidPipe : IDisposable
+    {
+        private readonly SafeFileHandle device;
+        private readonly int inLength, outLength;
+        private readonly ManualResetEvent done = new(false);
+        private readonly IntPtr buffer, overlapped;
+
+        private HidPipe(SafeFileHandle device, Candidate c)
+        {
+            this.device = device;
+            inLength = Math.Max(VitureGen1Protocol.PacketBytes, c.MaxInput) + 1;
+            outLength = Math.Max(VitureGen1Protocol.PacketBytes, c.MaxOutput) + 1;
+            buffer = Marshal.AllocHGlobal(inLength);
+            overlapped = Marshal.AllocHGlobal(Marshal.SizeOf<NativeOverlapped>());
+        }
+
+        public static HidPipe? Open(Candidate c, out int error)
+        {
+            SafeFileHandle device = CreateFileW(c.Path, 0xC0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
+            error = device.IsInvalid ? Marshal.GetLastWin32Error() : 0;
+            if (!device.IsInvalid) return new HidPipe(device, c);
+            device.Dispose();
+            return null;
+        }
+
+        private void Arm()
+        {
+            done.Reset();
+            Marshal.StructureToPtr(new NativeOverlapped { EventHandle = done.SafeWaitHandle.DangerousGetHandle() }, overlapped, false);
+        }
+
+        /// <summary>Waits up to [ms] for what was just started; cancelled, and seen to end, when it takes longer.</summary>
+        private bool Finish(int ms, out uint moved, out bool timedOut)
+        {
+            timedOut = !done.WaitOne(ms);
+            if (timedOut) CancelIo(device);
+            // Waits for the cancel too, so Windows never writes to the buffer after this. A report that came just as
+            // the wait ended is still taken.
+            bool ok = GetOverlappedResult(device, overlapped, out moved, true);
+            if (ok) timedOut = false;
+            return ok;
+        }
+
+        /// <summary>One report without its id byte. Null: nothing came in [ms]. Empty: the device is gone.</summary>
+        public byte[]? Read(int ms)
+        {
+            Arm();
+            if (!ReadFile(device, buffer, (uint)inLength, out uint read, overlapped))
+            {
+                if (Marshal.GetLastWin32Error() != 997) return Array.Empty<byte>(); // not "pending"
+                if (!Finish(ms, out read, out bool timedOut)) return timedOut ? null : Array.Empty<byte>();
+            }
+            if (read <= 1) return null;
+            var report = new byte[read - 1];
+            Marshal.Copy(buffer + 1, report, 0, report.Length);
+            return report;
+        }
+
+        /// <summary>Writes [bytes] as one report, with report id 0, within a second.</summary>
+        public bool Write(byte[] bytes, out int error)
+        {
+            IntPtr report = Marshal.AllocHGlobal(outLength);
+            try
+            {
+                var whole = new byte[outLength];
+                Array.Copy(bytes, 0, whole, 1, Math.Min(bytes.Length, outLength - 1));
+                Marshal.Copy(whole, 0, report, outLength);
+                Arm();
+                error = 0;
+                if (WriteFile(device, report, (uint)outLength, out _, overlapped)) return true;
+                error = Marshal.GetLastWin32Error();
+                if (error != 997) return false;
+                if (Finish(1000, out _, out _))
+                {
+                    error = 0;
+                    return true;
+                }
+                error = Marshal.GetLastWin32Error();
+                return false;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(report);
+            }
+        }
+
+        public void Dispose()
+        {
+            device.Dispose();
+            Marshal.FreeHGlobal(buffer);
+            Marshal.FreeHGlobal(overlapped);
+            done.Dispose();
+        }
     }
 
     // MARK: finding the device
@@ -595,6 +804,8 @@ public sealed class HidImuReader
     private static extern bool ReadFile(SafeFileHandle file, IntPtr buffer, uint count, out uint read, IntPtr overlapped);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool WriteFile(SafeFileHandle file, byte[] buffer, uint count, out uint written, IntPtr overlapped);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool WriteFile(SafeFileHandle file, IntPtr buffer, uint count, out uint written, IntPtr overlapped);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetOverlappedResult(SafeFileHandle file, IntPtr overlapped, out uint transferred, bool wait);
     [DllImport("kernel32.dll")]

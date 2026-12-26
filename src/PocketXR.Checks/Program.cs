@@ -10,6 +10,7 @@ SettingsChecks.Run();
 TrackingChecks.Run();
 LayoutChecks.Run();
 GlassesChecks.Run();
+VitureGen1Checks.Run();
 TourChecks.Run();
 ControllerChecks.Run();
 LauncherChecks.Run();

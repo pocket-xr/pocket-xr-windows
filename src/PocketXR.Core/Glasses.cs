@@ -125,6 +125,17 @@ public record struct Glasses
 
     public readonly bool IsBeast => Family == GlassesFamily.Viture && IsBeastProduct(Product);
 
+    /// <summary>First generation VITURE glasses (the Pro XR, Pro, Luma, Luma Pro, Luma XR), which speak VitureGen1Protocol,
+    /// not the Beast's VitureImuProtocol. Their samples come out in head axes, so Axes.Aura below is right for them too.</summary>
+    public readonly bool IsVitureGen1 => Family == GlassesFamily.Viture && VitureGen1Protocol.IsGen1(Product);
+
+    /// <summary>The VITURE Luma Ultra's USB product ids.</summary>
+    public static readonly IReadOnlySet<int> LumaUltraProducts = new HashSet<int> { 0x1101, 0x1104 };
+
+    /// <summary>The VITURE Luma Ultra. It has no HID interface at all (a tester's PC and Mac list none, December 2026), so
+    /// Pocket XR has no head tracking for it on a PC, whatever the experimental switch says.</summary>
+    public readonly bool IsLumaUltra => Family == GlassesFamily.Viture && LumaUltraProducts.Contains(Product);
+
     /// <summary>The One family and the VITURE Beast send x right, y down, z front; the Aura x right, y up, z back.</summary>
     public readonly HeadFusion.Axes Axes => Family == GlassesFamily.One || IsBeast ? HeadFusion.Axes.One : HeadFusion.Axes.Aura;
 
@@ -156,9 +167,9 @@ public record struct Glasses
 
     /// <summary>
     /// Head tracking over USB HID: the Air family models whose stream is known (the Air, Air 2, Air 2 Pro, Air 2 Ultra,
-    /// and the XBX A01 and A01+, untested), and VITURE glasses (experimental). None of them has been run on a Mac.
+    /// and the XBX A01 and A01+, untested), and VITURE glasses other than the Luma Ultra (experimental). None of them has been run on a Mac.
     /// </summary>
-    public readonly bool HidImu => (Family == GlassesFamily.Air && AirImu.ContainsKey(Product)) || Family == GlassesFamily.Viture;
+    public readonly bool HidImu => (Family == GlassesFamily.Air && AirImu.ContainsKey(Product)) || (Family == GlassesFamily.Viture && !IsLumaUltra);
 
     /// <summary>
     /// Finds the glasses among [devices], in the Deck's order: the Aura, the One family, the Air family, VITURE, then any

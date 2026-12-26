@@ -54,7 +54,7 @@ public static class TourChecks
                    "screens captured with no glasses still need the glasses");
 
         // What is said for each family: only the Aura has been run on a Mac.
-        Check.That(Tour.Support(null) == null, "no glasses, no support line");
+        Check.That(Tour.Support((GlassesFamily?)null) == null, "no glasses, no support line");
         Check.That(Tour.Support(GlassesFamily.Aura) == TourSupport.Tested, "the Aura is tested on a Mac");
         Check.That(Tour.Support(GlassesFamily.One) == TourSupport.SameTrackingUntested, "the One family is untested on a Mac");
         Check.That(Tour.Support(GlassesFamily.Air) == TourSupport.ExperimentalTracking && Tour.Support(GlassesFamily.Viture) == TourSupport.ExperimentalTracking,
