@@ -26,5 +26,3 @@ Everything else is as in 0.4.29.
 
 Pocket XR is a community project, not made by or affiliated with XREAL, VITURE, Parsec, Google, Moonlight, Sunshine or
 Apollo.
-
-This version is not signed. We are asking [SignPath Foundation](https://signpath.org) to sign Pocket XR for Windows.

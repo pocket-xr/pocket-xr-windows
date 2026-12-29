@@ -1,7 +1,8 @@
 # Code signing policy
 
-**Status: Pocket XR for Windows is not signed yet.** We plan to sign it with an open source code signing certificate from
-[Certum](https://www.certum.eu), issued to Mike Haye. This applies to every release once it is signed.
+Pocket XR for Windows is signed from 0.4.31 on, with an open source code signing certificate from
+[Certum](https://www.certum.eu). Windows shows the publisher as **Open Source Developer Michael Haye**. Earlier releases
+are not signed.
 
 ## What is signed
 

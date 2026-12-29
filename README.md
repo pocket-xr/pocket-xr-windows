@@ -129,7 +129,7 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
 - PC screens and the host use Moonlight's stream core, `native/moonlight` (moonlight-common-c, GPL-3.0), built into
   `moonlight-pxr.dll` with Zig's C compiler by `native/moonlight/build.ps1`.
 
-What is new in each version: [docs/release-notes-0.4.30.md](docs/release-notes-0.4.30.md) and the notes beside it.
+What is new in each version: [docs/release-notes-0.4.31.md](docs/release-notes-0.4.31.md) and the notes beside it.
 
 ## Build
 
@@ -191,7 +191,7 @@ glasses; and what is not written yet.
 
 ## Code signing policy
 
-Pocket XR for Windows is not signed yet. We plan to sign it with an open source certificate from
+Pocket XR for Windows is signed from 0.4.31 on, with an open source certificate from
 [Certum](https://www.certum.eu). The [code signing policy](CODE_SIGNING.md) says who approves releases, what the app
 sends over the network and how to take it off your PC.
 
