@@ -131,6 +131,12 @@ public sealed class HandTracking
     private readonly HandRayFilter filter = new();
     private readonly HandGestures gestures = new();
     private bool buttonDown;
+    /// <summary>For the log, so a tester's file shows what became of a pinch: the hand in this frame, and since the
+    /// press when it was, where the hand was and how far it has moved.</summary>
+    private HandPoints? pinchHand;
+    private double pressedMs, movedDeg;
+    private HandAngles pressedAt;
+    private bool dragged;
     private HandAim aimMode = HandAim.HandRay;
     private double lastFrameMs;
     /// <summary>Look and pinch: the head aims the pointer now (a hand is seen and no pinch is holding it still).</summary>
@@ -404,6 +410,7 @@ public sealed class HandTracking
         if (!buttonDown) return;
         buttonDown = false;
         host.PointerButton(false);
+        Log.P($"hands: pinch let go after {lastFrameMs - pressedMs:0} ms, the hand moved {movedDeg:0.0} deg: {(dragged ? "a drag" : "a click")}");
     }
 
     private void SetStatus(string line)
@@ -434,6 +441,7 @@ public sealed class HandTracking
 
         int? which = primary.Choose(frame.Hands.Select(h => h.Centre).ToList(), frame.TimeMs);
         HandInput? input = null;
+        pinchHand = which is int one ? frame.Hands[one] : null;
         if (which is int i)
         {
             HandPoints hand = frame.Hands[i];
@@ -466,7 +474,18 @@ public sealed class HandTracking
             HandsPreview.Point = null;
             HandsPreview.Tell();
         }
-        foreach (HandEvent e in gestures.Update(input, frame.TimeMs)) Act(e, look, air);
+        if (buttonDown && input is HandInput now) movedDeg = Math.Max(movedDeg, now.Motion.Distance(pressedAt));
+        List<HandEvent> events = gestures.Update(input, frame.TimeMs);
+        if (buttonDown && !dragged && gestures.Phase == HandGesturesPhase.Dragging)
+        {
+            dragged = true;
+            Log.P($"hands: the pinch is a drag, {frame.TimeMs - pressedMs:0} ms after the press");
+        }
+        foreach (HandEvent e in events)
+        {
+            if (e.Kind == HandEventKind.Press && input is HandInput at) (pressedMs, pressedAt, movedDeg, dragged) = (frame.TimeMs, at.Motion, 0, false);
+            Act(e, look, air);
+        }
         headAims = look && which != null && !gestures.HoldsPointer;
 
         int seen = Math.Min(frame.Hands.Count, 2);
@@ -502,6 +521,7 @@ public sealed class HandTracking
                 {
                     buttonDown = true;
                     host.PointerButton(true);
+                    Log.P($"hands: pinch, the button is down ({PalmWords()})");
                 }
                 break;
             case HandEventKind.Release:
@@ -510,14 +530,14 @@ public sealed class HandTracking
             case HandEventKind.ToggleLauncher:
                 if (run == null && !state.HandsSettingReach)
                 {
-                    Log.P("hands: palm pinch, launcher");
+                    Log.P($"hands: palm pinch, launcher ({PalmWords()})");
                     host.ToggleLauncher();
                 }
                 break;
             case HandEventKind.Recentre:
                 if (run == null && !state.HandsSettingReach)
                 {
-                    Log.P("hands: palm pinch held, recentre");
+                    Log.P($"hands: palm pinch held, recentre ({PalmWords()})");
                     host.Recentre();
                 }
                 break;
@@ -527,6 +547,12 @@ public sealed class HandTracking
                 break;
         }
     }
+
+    /// <summary>Which hand the detector says it is and how it is turned (HandPalm.Turn): what decides between a click
+    /// and a palm gesture.</summary>
+    private string PalmWords() => pinchHand is HandPoints h
+        ? $"{(h.Side is HandSide side ? side.ToString().ToLowerInvariant() : "unknown")} hand, turn {HandPalm.Turn(h).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}"
+        : "no hand";
 
     private void HeadAimTick()
     {

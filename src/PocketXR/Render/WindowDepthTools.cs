@@ -259,7 +259,7 @@ public static class WindowDepthTools
                 SpaceLayout.DefaultWidthDeg, SpaceLayout.DefaultDistance, 0)[0];
             renderer.Turns = new[] { capture.Rotation };
             renderer.Layers = new ScreenLayers?[] { new(layers, layers.Select(l => (double)l.Level).ToArray(), WindowDepth.DesktopLevel(layers)) };
-            var look = new RenderOptions { EdgeFade = EdgeFade.Off, Glow = 0, WindowDepth = amount };
+            var look = new RenderOptions { EdgeFadeAmount = 0, Glow = 0, WindowDepth = amount };
             const int width = 3840, height = 1080;
             var panels = new (PanelPlacement Placement, ID3D11ShaderResourceView? Texture)[] { (p, texture) };
             byte[] picture = RenderTools.DrawOffscreen(renderer, width, height, Quat.Identity, panels, look);

@@ -30,7 +30,7 @@ public static class RenderTools
     /// Draws the Space as the glasses would get it (1920x1080, or 3840x1080 with --sbs) and saves it as a PNG.
     /// Each screen shows a grid, its number, a red corner with an F at its top left and a green corner at its top
     /// right, so a flipped or mirrored picture shows at once. Also taken: --focus N (the lit screen, 1 is the
-    /// first), --blank N (that screen has no picture yet), --fade off|soft|wide, --mono, --width DEGREES,
+    /// first), --blank N (that screen has no picture yet), --fade 0..1 (or off, soft, wide), --mono, --width DEGREES,
     /// --glow 0..1, --brightness 0.3..1. --yaw and --pitch turn the head: left and up are positive.
     ///
     /// --window-depth AMOUNT (0 to 1) puts made-up windows on every screen (a taskbar, a window and one behind it,
@@ -46,7 +46,7 @@ public static class RenderTools
         int? focus = null, blank = null;
         double? windowDepth = null;
         ArrangeLayout layout = ArrangeLayout.Row;
-        EdgeFade fade = EdgeFade.Soft;
+        double fade = EdgeFade.Default;
         for (int i = 0; i < options.Length; i++)
         {
             string a = options[i];
@@ -70,7 +70,8 @@ public static class RenderTools
                     layout = ArrangeLayoutExt.FromRawValue(Next()) ?? throw new ArgumentException("--layout is row, mainSide, stacked or theater");
                     break;
                 case "--fade":
-                    fade = EdgeFadeExt.FromRawValue(Next()) ?? throw new ArgumentException("--fade is off, soft or wide");
+                    string amount = Next();
+                    fade = EdgeFade.FromWord(amount) ?? double.Parse(amount, CultureInfo.InvariantCulture);
                     break;
                 default: throw new ArgumentException($"--render-space does not know {a}");
             }
@@ -102,7 +103,7 @@ public static class RenderTools
                 panels.Add((placements[i], v));
             }
             Quat head = Quat.AboutY(yaw * Math.PI / 180) * Quat.AboutX(pitch * Math.PI / 180);
-            var look = new RenderOptions { Focused = focus, EdgeFade = fade, Mono = mono, Glow = glow, Brightness = brightness, WindowDepth = windowDepth ?? 0 };
+            var look = new RenderOptions { Focused = focus, EdgeFadeAmount = fade, Mono = mono, Glow = glow, Brightness = brightness, WindowDepth = windowDepth ?? 0 };
             if (windowDepth != null)
             {
                 var layers = new ScreenLayers?[placements.Length];

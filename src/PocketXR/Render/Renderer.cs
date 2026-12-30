@@ -182,7 +182,7 @@ public sealed class Renderer : IDisposable
         ctx.RSSetState(raster);
         ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleStrip);
         ctx.PSSetSampler(0, sampler);
-        var fade = options.EdgeFade.Widths();
+        var fade = EdgeFadeLook.Widths(options.EdgeFadeAmount);
         // Each eye: its offset in metres (right positive), its viewport x and width, and which side is the outer one.
         (double EyeX, int Vx, int Vw, bool LeftOuter, bool RightOuter)[] eyes = sbs
             ? new[] { (-options.Ipd / 2, 0, w / 2, true, false), (options.Ipd / 2, w / 2, w / 2, false, true) }
@@ -273,7 +273,7 @@ public sealed class Renderer : IDisposable
                 ctx.VSSetShader(panelVertex);
                 ctx.PSSetShader(panelFragment);
             }
-            if (options.EdgeFade != EdgeFade.Off)
+            if (options.EdgeFadeAmount > 0)
             {
                 // The widths are for a 1920 wide eye.
                 float k = (float)vw / 1920;

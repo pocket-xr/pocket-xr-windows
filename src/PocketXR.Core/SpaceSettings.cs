@@ -120,32 +120,24 @@ public static partial class GlowColorExt
     };
 }
 
-/// <summary>The fade to black at each eye's edges.</summary>
-public enum EdgeFade
+/// <summary>The fade to black at each eye's edges, 0 (off) to 1. Until 0.4.36 it was one of three words.</summary>
+public static class EdgeFade
 {
-    Off,
-    Soft,
-    Wide,
-}
+    /// <summary>What it is at first: the old Soft, to the pixel's width.</summary>
+    public const double Default = 0.7;
+    public static readonly (double LowerBound, double UpperBound) Range = (0, 1);
 
-public static partial class EdgeFadeExt
-{
-    public static readonly EdgeFade[] AllCases = { EdgeFade.Off, EdgeFade.Soft, EdgeFade.Wide };
-
-    public static string RawValue(this EdgeFade value) => value switch
+    /// <summary>The amount an old word stood for.</summary>
+    public static double? FromWord(string? raw) => raw switch
     {
-        EdgeFade.Off => "off",
-        EdgeFade.Soft => "soft",
-        _ => "wide",
-    };
-
-    public static EdgeFade? FromRawValue(string? raw) => raw switch
-    {
-        "off" => EdgeFade.Off,
-        "soft" => EdgeFade.Soft,
-        "wide" => EdgeFade.Wide,
+        "off" => 0,
+        "soft" => Default,
+        "wide" => 1,
         _ => null,
     };
+
+    /// <summary>The nearest old word, still saved beside the amount so an older version can read the file.</summary>
+    public static string Word(double amount) => amount <= 0 ? "off" : amount < 0.85 ? "soft" : "wide";
 }
 
 /// <summary>When a game controller's buttons and sticks change the Space.</summary>
@@ -391,7 +383,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     /// <summary>The focused screen's outline, 0 off to 1.</summary>
     public double Glow = 1.0;
     public GlowColor GlowColor = GlowColor.Blue;
-    public EdgeFade EdgeFade = EdgeFade.Soft;
+    /// <summary>The fade to black at the edges of what you see, 0 (off) to 1 (EdgeFade).</summary>
+    public double EdgeFadeAmount = EdgeFade.Default;
     /// <summary>The screens' brightness in the glasses, 0.3 to 1.</summary>
     public double Brightness = 1.0;
 
@@ -408,7 +401,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public double DriftTrimDegMin = 0.0;
     /// <summary>Turning the head slides the row of screens (Smooth Follow and Steady mode).</summary>
     public bool HeadScroll = false;
-    /// <summary>Taps on the glasses (GlassesTaps): two recentre, three go to the next layout. Untested with real taps.</summary>
+    /// <summary>Taps on the glasses (GlassesTaps): two recentre, three go to the next layout.</summary>
     public bool Taps = false;
     /// <summary>Tap sensitivity, percent, 25 to 300 (GlassesTaps.SetSensitivity): 100 the Steam Deck's values.</summary>
     public int TapSensitivity = 100;
@@ -534,6 +527,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             s.WindowDepthAmount = Held(s.WindowDepthAmount, Core.WindowDepth.AmountRange);
             s.Glow = Held(s.Glow, (0, 1));
             s.Brightness = Held(s.Brightness, BrightnessRange);
+            s.EdgeFadeAmount = Held(s.EdgeFadeAmount, EdgeFade.Range);
             s.DisplayDelayMs = Held(s.DisplayDelayMs, DelayRange);
             s.DriftTrimDegMin = Held(s.DriftTrimDegMin, DriftTrimRange);
             s.OffsetYawDeg = Held(s.OffsetYawDeg, OffsetYawRange);
@@ -665,7 +659,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         WindowDepthAmount = other.WindowDepthAmount;
         Glow = other.Glow;
         GlowColor = other.GlowColor;
-        EdgeFade = other.EdgeFade;
+        EdgeFadeAmount = other.EdgeFadeAmount;
         Brightness = other.Brightness;
         HeadTracking = other.HeadTracking;
         TrackingMode = other.TrackingMode;
@@ -719,7 +713,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             && SteadyBigger == other.SteadyBigger && SteadyOtherShare == other.SteadyOtherShare
             && Want3D == other.Want3D && IpdMm == other.IpdMm && Glow == other.Glow && GlowColor == other.GlowColor
             && WindowDepth == other.WindowDepth && WindowDepthAmount == other.WindowDepthAmount
-            && EdgeFade == other.EdgeFade && Brightness == other.Brightness && HeadTracking == other.HeadTracking
+            && EdgeFadeAmount == other.EdgeFadeAmount && Brightness == other.Brightness && HeadTracking == other.HeadTracking
             && TrackingMode == other.TrackingMode && RecentreFollowsTilt == other.RecentreFollowsTilt
             && DrawSmoothing == other.DrawSmoothing && StillLock == other.StillLock
             && DisplayDelayMs == other.DisplayDelayMs && DriftTrimDegMin == other.DriftTrimDegMin && HeadScroll == other.HeadScroll && Taps == other.Taps && TapSensitivity == other.TapSensitivity
@@ -791,7 +785,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             ("windowDepthAmount", x => x.WriteNumberValue(WindowDepthAmount)),
             ("glow", x => x.WriteNumberValue(Glow)),
             ("glowColor", x => x.WriteStringValue(GlowColor.RawValue())),
-            ("edgeFade", x => x.WriteStringValue(EdgeFade.RawValue())),
+            ("edgeFade", x => x.WriteStringValue(EdgeFade.Word(EdgeFadeAmount))),
+            ("edgeFadeAmount", x => x.WriteNumberValue(EdgeFadeAmount)),
             ("brightness", x => x.WriteNumberValue(Brightness)),
             ("headTracking", x => x.WriteBooleanValue(HeadTracking)),
             ("trackingMode", x => x.WriteStringValue(TrackingMode.RawValue())),
@@ -880,8 +875,9 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         }
         if (SpaceSettingsJson.Has(c, "edgeFade", out v))
         {
-            s.EdgeFade = EdgeFadeExt.FromRawValue(SpaceSettingsJson.String(v)) ?? throw new JsonException("edgeFade");
+            s.EdgeFadeAmount = EdgeFade.FromWord(SpaceSettingsJson.String(v)) ?? throw new JsonException("edgeFade");
         }
+        if (SpaceSettingsJson.Has(c, "edgeFadeAmount", out v)) s.EdgeFadeAmount = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "brightness", out v)) s.Brightness = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "headTracking", out v)) s.HeadTracking = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "trackingMode", out v))
