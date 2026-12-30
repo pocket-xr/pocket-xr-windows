@@ -354,7 +354,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public List<SpacePreset> Presets = new();
     /// <summary>
     /// Where the whole Space has been moved to by hand, degrees from where Recentre put it (left and up positive).
-    /// Recentre brings it back to 0, but keeps a height chosen by hand while the head is near it (RecentreHeight).
+    /// Recentre brings it back to 0; with RecentreFollowsTilt off it keeps a height chosen by hand (RecentreHeight).
     /// </summary>
     public double OffsetYawDeg = 0.0;
     public double OffsetPitchDeg = 0.0;
@@ -398,7 +398,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     // Head tracking
     public bool HeadTracking = true;
     public TrackingMode TrackingMode = TrackingMode.BodyAnchor;
-    /// <summary>Recentre with the head more than 15 degrees up or down puts the screens where you look.</summary>
+    /// <summary>Recentre puts the screens where you look, up and down too; off, only sideways.</summary>
     public bool RecentreFollowsTilt = true;
     public bool DrawSmoothing = true;
     public bool StillLock = true;

@@ -1635,10 +1635,11 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         }
         else
         {
-            // Recentre is "in front of me, now": a move by hand is undone first, but not a height chosen by hand while
-            // the head is near it (RecentreHeight): then only the heading changes.
+            // Recentre is "in front of me, now", up and down too: a move by hand is undone first. With "Recentre follows
+            // head tilt" off it is sideways only, and a height chosen by hand stays while the head is near it
+            // (RecentreHeight).
             double headPitch = headPose?.HeadYawPitchDeg.Pitch ?? 0;
-            kept = State.TrackingOn && Store.S.HeadTracking
+            kept = State.TrackingOn && Store.S.HeadTracking && !Store.S.RecentreFollowsTilt
                 && RecentreHeight.Kept(Store.S, headPitch, SpaceLayout.Middle(placements).PitchDeg);
             if (Store.S.OffsetYawDeg != 0 || (!kept && Store.S.OffsetPitchDeg != 0))
             {
@@ -1650,10 +1651,12 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
                 Recompute();
             }
             (double yawDeg, _) = SpaceLayout.Middle(placements);
-            headPose?.Recentre(yawDeg, Store.S.RecentreFollowsTilt, keepTilt: kept);
+            headPose?.Recentre(yawDeg, Store.S.RecentreFollowsTilt, keepTilt: kept,
+                middlePitchDeg: RecentreHeight.MiddleMovedDeg(placements, Store.S));
         }
         State.Recentred = true;
-        Log.P(kept ? FormattableString.Invariant($"recentre, sideways only: the height set by hand is kept ({Store.S.OffsetPitchDeg:0.0} deg)") : "recentre");
+        Log.P(kept ? FormattableString.Invariant($"recentre, sideways only: the height set by hand is kept ({Store.S.OffsetPitchDeg:0.0} deg)")
+            : FormattableString.Invariant($"recentre, the head {headPose?.HeadYawPitchDeg.Pitch ?? 0:0.0} deg up, {(Store.S.RecentreFollowsTilt ? "taken" : "not taken")}"));
         State.Notify();
     }
 

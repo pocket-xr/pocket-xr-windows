@@ -62,8 +62,9 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   not yet with glasses.
 - **Only the glasses, with the PC's own screen off**: windows left on the glasses' own display, which the Space covers, are
   moved to the main display about once a second, and the pointer is kept off it. Not yet with glasses.
-- **Recentre and height**: screens you moved up or down by hand keep their height when you recentre, while you look within
-  25 degrees of them. Line up in the control panel puts them back level. Checked by sums; not yet with glasses.
+- **Recentre and height**: Recentre brings the screens to where you look, up and down as well as sideways, as on the Steam
+  Deck. With **Recentre follows head tilt** off (Settings, Head tracking) it only turns them sideways, and a height you
+  gave them by hand is kept while you look within 25 degrees of them. Asked for by Pierre Zammit; not yet with glasses.
 - **Drift** (Settings, Head tracking): Calibrate measures the glasses' drift while they lie still and remembers it for that
   model; Drift trim turns the screens up to 6 degrees a minute against what is left. From the Steam Deck app. Checked by
   sums; not yet with glasses. All three asked for by Pierre Zammit.
@@ -136,7 +137,7 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
 - PC screens and the host use Moonlight's stream core, `native/moonlight` (moonlight-common-c, GPL-3.0), built into
   `moonlight-pxr.dll` with Zig's C compiler by `native/moonlight/build.ps1`.
 
-What is new in each version: [docs/release-notes-0.4.33.md](docs/release-notes-0.4.33.md) and the notes beside it.
+What is new in each version: [docs/release-notes-0.4.34.md](docs/release-notes-0.4.34.md) and the notes beside it.
 
 ## Build
 

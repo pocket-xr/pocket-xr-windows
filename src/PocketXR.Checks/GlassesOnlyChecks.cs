@@ -69,6 +69,30 @@ public static class GlassesOnlyChecks
         pose.Recentre(0, followTilt: true);
         Feed(f, 0.1, pitchDeg: -20);
         Check.That(Check.Near(f.RecentrePitchDeg, -20, 1), "a recentre that does not keep it takes the head's pitch");
+
+        // Pierre on 0.4.33: a double tap in a new position brings the screens there, up and down too; and with the head
+        // on low screens it leaves them low (his first report).
+        foreach (double at in new[] { -4.0, -20.0, 8.0 })
+        {
+            var head = new HeadFusion(HeadFusion.Axes.Aura);
+            Feed(head, 3, pitchDeg: at);
+            new HeadPose(head).Recentre(0, followTilt: true);
+            Feed(head, 0.1, pitchDeg: at);
+            double off = HeadMath.YawPitchDeg(head.View()).Pitch;
+            Check.That(Check.Near(off, 0, 0.5) && Check.Near(head.RecentrePitchDeg, at, 0.5), $"a head at {at:0} deg has the screens in front of it ({off:0.0}, {head.RecentrePitchDeg:0.0})");
+        }
+
+        // One screen moved 12 degrees down by hand: its middle comes to the head, not the place it was moved from.
+        var single = new SpaceSettings { Screens = 1, ScreenPitchDeg = new List<double> { -12 }, OffsetPitchDeg = -3 };
+        PanelPlacement[] placed = SpaceLayout.Arrange(ArrangeLayout.Row, new[] { 16.0 / 9 }, 40, 1.4, 0);
+        Check.That(Check.Near(RecentreHeight.MiddleMovedDeg(placed, new SpaceSettings()), 0, 1e-9), "nothing moved by hand: no shift");
+        placed[0].PitchDeg += -12 - 3;
+        double moved = RecentreHeight.MiddleMovedDeg(placed, single);
+        Check.That(Check.Near(moved, -12, 1e-9), $"the screen's own move counts, the whole Space's does not ({moved:0.0})");
+        Feed(f, 3, pitchDeg: -20);
+        pose.Recentre(0, followTilt: true, middlePitchDeg: moved);
+        Feed(f, 0.1, pitchDeg: -20);
+        Check.That(Check.Near(HeadMath.YawPitchDeg(f.View()).Pitch, -12, 0.5), "so the head looks at the moved screen's middle");
     }
 
     private static ulong clock = 1;
