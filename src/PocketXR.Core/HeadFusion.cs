@@ -74,11 +74,6 @@ public sealed class HeadFusion
     // head never does (on the Deck a worn head's sway kept moving a good zero).
     internal const double RestSdCalibrated = 0.2 * Math.PI / 180;
     internal const double RestNearCalibrated = 0.3 * Math.PI / 180;
-    /// <summary>
-    /// A recentre that follows the head's tilt takes its pitch as straight ahead only past this, degrees (Pocket XR's
-    /// FusionSettings.recentreTiltMinDeg).
-    /// </summary>
-    public const double RecentreTiltMinDeg = 15.0;
     /// <summary>Looking nearly straight up or down, the forward's heading is noise: the head's right side gives it instead.</summary>
     internal const double NearVerticalDeg = 80.0;
 
@@ -108,6 +103,7 @@ public sealed class HeadFusion
     private double refPitch = 0.0;
     private bool recentreSetsTilt = false;
     private bool recentreFollowsTilt = false;
+    private double recentreMiddlePitch = 0.0;
     private readonly double calSd;
     private double trim = 0.0; // radians a second the screens turn left, against a slow drift (SetTrim)
     // While a hold-still calibration runs: its end on the glasses' clock (null until its first report) and its sums.
@@ -340,9 +336,10 @@ public sealed class HeadFusion
     }
 
     /// <summary>
-    /// Makes the head's heading straight ahead (the lock is held). A recentre the user asked for with the head more
-    /// than recentreTiltMinDeg up or down takes that pitch as straight ahead too, never the roll (Pocket XR 1.2.13);
-    /// the fusion's own recentres keep the pitch the last one took.
+    /// Makes the head's heading straight ahead (the lock is held). A recentre the user asked for that follows the
+    /// tilt takes the head's pitch as straight ahead too, however small, never the roll; the fusion's own recentres keep
+    /// the pitch the last one took. Up to 0.4.33 a pitch within 15 degrees of level was left out, as the Steam Deck app
+    /// did up to 0.7.1: Pierre Zammit found both moved the screens only sideways (22 Nov and 30 Dec 2026).
     /// </summary>
     private void ApplyRecentre()
     {
@@ -350,8 +347,7 @@ public sealed class HeadFusion
         double headPitch = Math.Asin(HeadMath.Min(1.0, HeadMath.Max(-1.0, f.Y)));
         if (recentreSetsTilt)
         {
-            bool past = Math.Abs(headPitch) > RecentreTiltMinDeg * Math.PI / 180;
-            refPitch = (recentreFollowsTilt && past) ? headPitch : 0;
+            refPitch = recentreFollowsTilt ? headPitch - recentreMiddlePitch : 0;
             recentreSetsTilt = false;
         }
         double yaw = q.Yaw;
@@ -428,16 +424,18 @@ public sealed class HeadFusion
 
     /// <summary>
     /// The head's heading becomes straight ahead, with the view turned [yawDeg] (left positive), so the panels' middle
-    /// comes in front of the head. With [followTilt] and the head more than recentreTiltMinDeg up or down, the head's
-    /// pitch becomes straight ahead too, so the screens come to where the head looks. With [keepTilt] only the heading
+    /// comes in front of the head. With [followTilt] the head's pitch becomes straight ahead too, however small, so the
+    /// screens come to where the head looks; [middlePitchDeg] is how far screens moved by hand put their middle above
+    /// (below: negative) straight ahead, and that middle is what comes in front. With [keepTilt] only the heading
     /// changes: the pitch the last recentre took stays (RecentreHeight). Takes effect with the next sample.
     /// </summary>
-    public void Recentre(double yawDeg = 0, bool followTilt = false, bool keepTilt = false)
+    public void Recentre(double yawDeg = 0, bool followTilt = false, bool keepTilt = false, double middlePitchDeg = 0)
     {
         lock (gate)
         {
             recentreYaw = yawDeg * Math.PI / 180;
             recentreFollowsTilt = followTilt;
+            recentreMiddlePitch = double.IsFinite(middlePitchDeg) ? middlePitchDeg * Math.PI / 180 : 0;
             recentreSetsTilt = !keepTilt;
             wantRecentre = true;
         }

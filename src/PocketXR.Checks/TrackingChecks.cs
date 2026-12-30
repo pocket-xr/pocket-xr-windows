@@ -554,12 +554,12 @@ public static class TrackingChecks
         Check.That(Check.Near(up.Pose.YawPitchDeg.Pitch, 0, 0.5), $"so the screens come to where the head looks ({D(up.Pose.YawPitchDeg.Pitch)})");
         Check.That(Check.Near(up.Pose.YawPitchDeg.Yaw, 0, 0.5), "and the heading is forward");
 
-        // Within 15 degrees of level the horizon is kept.
+        // A small tilt is taken too (up to 0.4.33 the horizon was kept within 15 degrees of level).
         var low = new TrackingRig(pitchDeg: 10);
         low.Run(2.5);
         low.Pose.Recentre(yawDeg: 0, followTilt: true);
         low.Run(0.5);
-        Check.That(low.Fusion.RecentrePitchDeg == 0 && Check.Near(low.Pose.YawPitchDeg.Pitch, 10, 0.5), "a head 10 deg up keeps the horizon");
+        Check.That(Check.Near(low.Fusion.RecentrePitchDeg, 10, 0.5) && Check.Near(low.Pose.YawPitchDeg.Pitch, 0, 0.5), "a head 10 deg up brings the screens there");
 
         // dann1551 (14 Dec 2026): after a recentre that follows the tilt, turning the head about the world's up axis
         // must not roll the screens. Before, the recentre's pitch was a fixed turn about one axis, so a head turned

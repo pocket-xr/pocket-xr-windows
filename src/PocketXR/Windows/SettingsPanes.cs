@@ -217,7 +217,7 @@ public static class SettingsPanes
         SettingsParts.SliderRow(b, "Curve", () => store.S.Curve, v => store.Update(s => s.Curve = v),
             SpaceSettings.CurveRange, 0.05, SettingsFormat.Curve),
         Kit.Divider(),
-        new SettingsRow("Recentre", "Brings the screens in front of where you are looking now. A height you gave them by hand is kept while you look near them.",
+        new SettingsRow("Recentre", "Brings the screens in front of where you are looking now.",
             new PxButton("Recentre", Glyph.Recentre, ButtonKind.Primary, actions.Recentre)));
 
     /// <summary>The saved arrangements: use one, rename it, delete it, or save the Space as it is now.</summary>
@@ -433,7 +433,7 @@ public static class SettingsPanes
             mode,
             Kit.Divider(),
             SettingsParts.ToggleRow(b, "Recentre follows head tilt",
-                "Recentre with your head more than 15 degrees up or down puts the screens where you look. A height you gave them by hand is kept while you look near them.",
+                "Recentre brings the screens to where you look, up and down too. Off, it only turns them sideways and a height you gave them by hand is kept while you look near them.",
                 () => store.S.RecentreFollowsTilt, v => store.Update(s => s.RecentreFollowsTilt = v)),
             Kit.Divider(),
             SettingsParts.ToggleRow(b, "Taps on the glasses",
