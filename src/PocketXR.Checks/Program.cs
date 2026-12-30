@@ -19,6 +19,7 @@ PcScreenChecks.Run();
 ReadabilityChecks.Run();
 TapChecks.Run();
 PierreChecks.Run();
+GlassesOnlyChecks.Run();
 SixScreensChecks.Run();
 PhoneScreensChecks.Run();
 PcScreenOffChecks.Run();

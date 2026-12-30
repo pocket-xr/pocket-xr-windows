@@ -29,6 +29,12 @@ public record struct HeadSample
 }
 
 /// <summary>
+/// How a hold-still calibration ended: taken, or not because the glasses moved. [Mean] is what the gyro read, rad/s in
+/// head axes; [SpreadDeg] the widest axis's spread, deg/s.
+/// </summary>
+public readonly record struct GyroCalibration(bool Ok, Vec3 Mean, double SpreadDeg);
+
+/// <summary>
 /// Head orientation from gyro and accelerometer: a small complementary filter, ported as it is from Pocket XR for
 /// Steam Deck's fusion.py (tuned there on Mike's Aura, 11 and 12 November 2026).
 ///
@@ -56,6 +62,18 @@ public sealed class HeadFusion
     internal const int RestRun = 4;
     internal const double RestGain = 0.5;
     internal const double FirstRecentreS = 5.0;
+    // Hold-still calibration, as on the Steam Deck (fusion.py): the glasses lie still for CalS and the gyro's mean becomes
+    // its zero, saved for those glasses (GyroZeroFile). Taken only if nothing moved: each axis's spread under CalSd
+    // (CalSdAir for the Air family, which spread 0.05 deg/s lying still on a tester's XBX A01+) and its mean under CalMax.
+    public const double CalS = 4.0;
+    internal const double CalSd = 2.0 * Math.PI / 180;
+    internal const double CalSdAir = 0.15 * Math.PI / 180;
+    internal const double CalMax = 5.0 * Math.PI / 180;
+    internal const int CalMinReports = 200;
+    // Once calibrated, only half seconds as quiet as lying still, and close to the zero already known, refine it: a worn
+    // head never does (on the Deck a worn head's sway kept moving a good zero).
+    internal const double RestSdCalibrated = 0.2 * Math.PI / 180;
+    internal const double RestNearCalibrated = 0.3 * Math.PI / 180;
     /// <summary>
     /// A recentre that follows the head's tilt takes its pitch as straight ahead only past this, degrees (Pocket XR's
     /// FusionSettings.recentreTiltMinDeg).
@@ -90,6 +108,14 @@ public sealed class HeadFusion
     private double refPitch = 0.0;
     private bool recentreSetsTilt = false;
     private bool recentreFollowsTilt = false;
+    private readonly double calSd;
+    private double trim = 0.0; // radians a second the screens turn left, against a slow drift (SetTrim)
+    // While a hold-still calibration runs: its end on the glasses' clock (null until its first report) and its sums.
+    private bool calibrating = false;
+    private ulong? calEnd;
+    private Vec3 calSum = Vec3.Zero;
+    private Vec3 calSq = Vec3.Zero;
+    private int calN = 0;
     private readonly ImuClock clock = new();
     private HeadSample? newest;
     private double? poseAt; // when the last ReportPose came
@@ -114,11 +140,101 @@ public sealed class HeadFusion
     public bool BiasReady { get; private set; }
     public int RestBlocks { get; private set; }
     public Vec3 LastGyro { get; private set; } = new(0, 0, 0);
+    /// <summary>A hold-still calibration's zero is in use: this session's, or one saved for these glasses.</summary>
+    public bool Calibrated { get; private set; }
 
-    public HeadFusion(Axes axes)
+    /// <summary>The gyro's zero in use now (what it reads lying still), rad/s in head axes.</summary>
+    public Vec3 GyroZero
+    {
+        get
+        {
+            lock (gate)
+            {
+                return bias;
+            }
+        }
+    }
+
+    /// <summary>
+    /// [zero] is the gyro zero an earlier calibration saved for these glasses (GyroZeroFile), used from the start;
+    /// [airFamily] holds a calibration to the Air family's own stillness.
+    /// </summary>
+    public HeadFusion(Axes axes, Vec3? zero = null, bool airFamily = false)
     {
         sign = Sign(axes);
         restMax = axes == Axes.Aura ? RestMaxAura : RestMaxOther;
+        calSd = airFamily ? CalSdAir : CalSd;
+        if (zero is Vec3 z)
+        {
+            bias = z;
+            BiasReady = true;
+            Calibrated = true;
+        }
+    }
+
+    /// <summary>
+    /// The drift trim: the screens turn [degPerMin] degrees a minute to the left (negative: right), against a slow
+    /// drift the zero does not take out. Pierre Zammit asked for it on the Steam Deck (November 2026) and on Windows
+    /// (30 Dec 2026, XBX A01+).
+    /// </summary>
+    public void SetTrim(double degPerMin)
+    {
+        lock (gate)
+        {
+            trim = double.IsFinite(degPerMin) ? degPerMin * Math.PI / 180 / 60 : 0;
+        }
+    }
+
+    /// <summary>Starts a hold-still calibration (CalS seconds of reports); TakeCalibration gives its result.</summary>
+    public void StartCalibration()
+    {
+        lock (gate)
+        {
+            calibrating = true;
+            calEnd = null;
+            calSum = Vec3.Zero;
+            calSq = Vec3.Zero;
+            calN = 0;
+            calResult = null;
+        }
+    }
+
+    private GyroCalibration? calResult;
+
+    /// <summary>The result of the calibration that has just ended, once; null while it runs and when there is none.</summary>
+    public GyroCalibration? TakeCalibration()
+    {
+        lock (gate)
+        {
+            GyroCalibration? r = calResult;
+            calResult = null;
+            return r;
+        }
+    }
+
+    /// <summary>One report of a running calibration (the lock is held).</summary>
+    private void CalibrateStep(Vec3 g, ulong ts)
+    {
+        calEnd ??= ts + (ulong)(CalS * 1e9);
+        calSum += g;
+        calSq += g * g;
+        calN += 1;
+        if (ts < calEnd) return;
+        calibrating = false;
+        double n = calN;
+        Vec3 mean = calSum / n;
+        Vec3 variance = calSq / n - mean * mean;
+        double spread = Math.Sqrt(Math.Max(0, Math.Max(variance.X, Math.Max(variance.Y, variance.Z))));
+        double most = Math.Max(Math.Abs(mean.X), Math.Max(Math.Abs(mean.Y), Math.Abs(mean.Z)));
+        bool ok = calN >= CalMinReports && spread < calSd && most < CalMax;
+        if (ok)
+        {
+            bias = mean;
+            BiasReady = true;
+            Calibrated = true;
+            restRunMeans.Clear();
+        }
+        calResult = new GyroCalibration(ok, mean, spread * 180 / Math.PI);
     }
 
     /// <summary>
@@ -196,6 +312,7 @@ public sealed class HeadFusion
         if (!(dt > 0 && dt < 0.05)) return false;
         double an = Math.Sqrt(a.X * a.X + a.Y * a.Y + a.Z * a.Z);
         gMag = gMag is double old ? 0.999 * old + 0.001 * an : an;
+        if (calibrating) CalibrateStep(g, s.TimestampNs);
         LearnBias(g, s.TimestampNs);
         Vec3 w = g - bias;
         LastGyro = w;
@@ -212,6 +329,8 @@ public sealed class HeadFusion
         }
         double half = 0.5 * dt;
         q = (q * new Quat(1, w.X * half, w.Y * half, w.Z * half)).Normalized;
+        // The head turned right is the screens turned left.
+        if (trim != 0) q = (Quat.AboutY(-trim * dt) * q).Normalized;
         if (wantRecentre)
         {
             ApplyRecentre();
@@ -264,7 +383,10 @@ public sealed class HeadFusion
         biasSq = Vec3.Zero;
         biasN = 0;
         double sdMax = Math.Max(sd.X, Math.Max(sd.Y, sd.Z));
-        if (!(sdMax < RestSd && Math.Abs(mean.X) < restMax && Math.Abs(mean.Y) < restMax && Math.Abs(mean.Z) < restMax))
+        Vec3 off = Calibrated ? mean - bias : mean;
+        double offMax = Calibrated ? RestNearCalibrated : restMax;
+        if (!(sdMax < (Calibrated ? RestSdCalibrated : RestSd)
+            && Math.Abs(off.X) < offMax && Math.Abs(off.Y) < offMax && Math.Abs(off.Z) < offMax))
         {
             restRunMeans.Clear();
             return;
@@ -307,15 +429,16 @@ public sealed class HeadFusion
     /// <summary>
     /// The head's heading becomes straight ahead, with the view turned [yawDeg] (left positive), so the panels' middle
     /// comes in front of the head. With [followTilt] and the head more than recentreTiltMinDeg up or down, the head's
-    /// pitch becomes straight ahead too, so the screens come to where the head looks. Takes effect with the next sample.
+    /// pitch becomes straight ahead too, so the screens come to where the head looks. With [keepTilt] only the heading
+    /// changes: the pitch the last recentre took stays (RecentreHeight). Takes effect with the next sample.
     /// </summary>
-    public void Recentre(double yawDeg = 0, bool followTilt = false)
+    public void Recentre(double yawDeg = 0, bool followTilt = false, bool keepTilt = false)
     {
         lock (gate)
         {
             recentreYaw = yawDeg * Math.PI / 180;
             recentreFollowsTilt = followTilt;
-            recentreSetsTilt = true;
+            recentreSetsTilt = !keepTilt;
             wantRecentre = true;
         }
     }

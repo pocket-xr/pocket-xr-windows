@@ -292,11 +292,12 @@ public sealed class HeadPose
     /// <summary>
     /// Recentres: the head's heading becomes forward, the view turned `yawDeg` left so the middle of the screens is
     /// ahead; with `followTilt` and the head more than 15 degrees up or down, the screens also come to that pitch.
+    /// With `keepTilt` the screens keep the height they have (RecentreHeight).
     /// Takes effect with the glasses' next sample; Smooth Follow and Head scroll start again from there.
     /// </summary>
-    public void Recentre(double yawDeg, bool followTilt)
+    public void Recentre(double yawDeg, bool followTilt, bool keepTilt = false)
     {
-        fusion.Recentre(yawDeg: yawDeg, followTilt: followTilt);
+        fusion.Recentre(yawDeg: yawDeg, followTilt: followTilt, keepTilt: keepTilt);
     }
 
     /// <summary>The Still lock is holding the picture now (for the diagnostics pane).</summary>

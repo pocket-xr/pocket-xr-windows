@@ -129,6 +129,12 @@ public sealed class AppState
     public int ImuHz;
     /// <summary>The gyro's bias has been learnt from stillness.</summary>
     public bool BiasReady;
+    /// <summary>A hold-still calibration's zero is in use; one can be made now; one is being made; and how it stands or
+    /// went, in one line (null: none this session).</summary>
+    public bool Calibrated;
+    public bool CanCalibrate;
+    public bool Calibrating;
+    public string? CalibrationNote;
     /// <summary>Where the head points against the recentred forward, degrees (left and up positive).</summary>
     public double YawDeg, PitchDeg;
     /// <summary>The glasses' settings link is open.</summary>
@@ -228,6 +234,10 @@ public interface IAppActions
     void NudgeScreen(int index, double yawDeg, double pitchDeg);
     /// <summary>Puts every screen moved by hand back in its place in the layout.</summary>
     void ResetScreenMoves();
+    /// <summary>ResetScreenMoves, and the whole Space back at its usual height (which Recentre may keep: RecentreHeight).</summary>
+    void LineUp();
+    /// <summary>Measures the glasses' drift while they lie still, and keeps it for this model.</summary>
+    void CalibrateDrift();
     /// <summary>Puts the pointer in the middle of a floating screen (its index), or of the PC's own screen with null.</summary>
     void MovePointer(int? toScreen);
     void OpenControlPanel();
@@ -288,6 +298,8 @@ public sealed class NoActions : IAppActions
     public void NudgeSpace(double yawDeg, double pitchDeg) { }
     public void NudgeScreen(int index, double yawDeg, double pitchDeg) { }
     public void ResetScreenMoves() { }
+    public void LineUp() { }
+    public void CalibrateDrift() { }
     public void MovePointer(int? toScreen) { }
     public void OpenControlPanel() { }
     public void ToggleLauncher() { }
@@ -379,5 +391,8 @@ public static class SettingsFormat
     public static string SignedDegrees(double v) => v.ToString("+0.0;-0.0", Inv) + "°";
     public static string Percent(double v) => Math.Round(v * 100).ToString("0", Inv) + " %";
     public static string Millimetres(double v) => Math.Round(v).ToString("0", Inv) + " mm";
+    /// <summary>The drift trim, right positive: "Off", "1.5 right" (degrees a minute).</summary>
+    public static string Trim(double right) => Math.Abs(right) < 0.05 ? "Off"
+        : Math.Abs(right).ToString("0.0", Inv) + (right > 0 ? " right" : " left");
     public static string Milliseconds(double v) => Math.Round(v).ToString("0", Inv) + " ms";
 }

@@ -708,7 +708,11 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
                 : $"head tracking: none on a PC for {g.Name}; the screens are shown flat");
             return;
         }
-        var f = new HeadFusion(g.Axes);
+        zeroKey = GyroZeroFile.Key(g.Vendor, g.Product);
+        Vec3? saved = GyroZeroFile.Load(zeroKey, GyroZeroFile.DefaultPath);
+        var f = new HeadFusion(g.Axes, saved, airFamily: g.Family == GlassesFamily.Air);
+        f.SetTrim(Store.S.DriftTrimDegMin);
+        Log.P($"drift: {(saved is Vec3 z ? $"this model's saved zero in use, {GyroZeroFile.Words(z)}" : "no zero saved for these glasses")}, trim {TrimWords(Store.S.DriftTrimDegMin)}");
         fusion = f;
         headPose = new HeadPose(f);
         SetScrollRange();
@@ -730,6 +734,69 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             r.Start();
             imu = r;
         }
+    }
+
+    // MARK: drift (the hold-still calibration and the trim, as on the Steam Deck)
+
+    /// <summary>The glasses' key in GyroZeroFile; null while the head tracking has no gyro of its own to calibrate.</summary>
+    private string? zeroKey;
+    /// <summary>A calibration asked for: when measuring starts, and when it gives up.</summary>
+    private (double From, double Until)? calibration;
+    private bool calibrationMeasuring;
+    /// <summary>Time to take the glasses off and lay them down (the button may only be seen in the glasses), and how
+    /// long it goes on trying for four still seconds after that.</summary>
+    private const double LayDownS = 8, CalibrateTryS = 30;
+
+    private static string TrimWords(double left) => left.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " deg/min (left positive)";
+
+    public void CalibrateDrift()
+    {
+        if (fusion == null || zeroKey == null || calibration != null) return;
+        calibration = (Now + LayDownS, Now + LayDownS + CalibrateTryS);
+        calibrationMeasuring = false;
+        State.Calibrating = true;
+        State.CalibrationNote = "Lay the glasses down now, somewhere they can't move.";
+        Log.P("drift: calibration asked for");
+        State.Notify();
+    }
+
+    /// <summary>Moves a calibration on (from Tick): waits, measures, and measures again if the glasses moved.</summary>
+    private void CalibrateStep()
+    {
+        if (calibration is not (double from, double until) || fusion is not HeadFusion f || zeroKey == null || Now < from) return;
+        if (!calibrationMeasuring)
+        {
+            calibrationMeasuring = true;
+            f.StartCalibration();
+            State.CalibrationNote = "Measuring. Leave them still.";
+            return;
+        }
+        if (f.TakeCalibration() is GyroCalibration done)
+        {
+            Log.P($"drift: calibration {(done.Ok ? "taken" : "not taken, the glasses moved")}: read {GyroZeroFile.Words(done.Mean)}, spread {done.SpreadDeg:0.000} deg/s");
+            if (done.Ok)
+            {
+                bool kept = GyroZeroFile.Save(zeroKey, done.Mean, GyroZeroFile.DefaultPath);
+                if (!kept) Log.P("drift: the zero could not be saved; it is used until Pocket XR closes");
+                EndCalibration($"Calibrated at {DateTime.Now:t}{(kept ? "" : ", for this session only")}.");
+                return;
+            }
+            if (Now < until) f.StartCalibration();
+        }
+        if (Now >= until)
+        {
+            Log.P("drift: calibration given up");
+            EndCalibration(State.TrackingOn ? "The glasses kept moving, so nothing was changed. Try again on a firm table."
+                : "No head tracking reports came, so nothing was changed.");
+        }
+    }
+
+    private void EndCalibration(string? note)
+    {
+        calibration = null;
+        calibrationMeasuring = false;
+        State.Calibrating = false;
+        State.CalibrationNote = note;
     }
 
     /// <summary>Taps on the glasses (GlassesTaps), made while the switch is on; null while it is off.</summary>
@@ -767,6 +834,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         poseReader = null;
         fusion = null;
         headPose = null;
+        zeroKey = null;
+        EndCalibration(calibration != null ? "The glasses disconnected, so nothing was changed." : null);
         State.TrackingOn = false;
         State.ImuHz = 0;
     }
@@ -1028,6 +1097,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             glassesDisplay = null;
             ScreensChanged();
         }
+        if (old.DriftTrimDegMin != now.DriftTrimDegMin) fusion?.SetTrim(now.DriftTrimDegMin);
         Recompute();
         // The pointer crosses between the floating screens the way they now look (not while one is being dragged
         // about: Windows takes a moment to move displays, so it waits until the screens have been still).
@@ -1305,7 +1375,9 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         {
             pictureRateLogged = true;
             pictureLoggedAt = Now;
-            Log.P($"glasses picture: {Math.Round(State.Fps)} fps on {gd.GdiName}, {floating.Count} floating screens, tracking {(State.TrackingOn ? $"on, {State.ImuHz} reports a second" : "off")}");
+            string drift = fusion is HeadFusion df && zeroKey != null
+                ? $", heading {State.YawDeg:0.0}, zero {(df.Calibrated ? "calibrated" : df.BiasReady ? "learnt" : "not learnt")} {GyroZeroFile.Words(df.GyroZero)}, trim {TrimWords(Store.S.DriftTrimDegMin)}" : "";
+            Log.P($"glasses picture: {Math.Round(State.Fps)} fps on {gd.GdiName}, {floating.Count} floating screens, tracking {(State.TrackingOn ? $"on, {State.ImuHz} reports a second" : "off")}{drift}");
         }
         // Glasses plugged in or out: asked of Windows once a second (a display change is told at once).
         if (ticks % 4 == 0)
@@ -1316,6 +1388,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         if (ticks % 8 == 0) ReadMainFromWindows();
         LookForDriver();
         TrackPointer();
+        if (ticks % 4 == 2) SweepWindows();
+        CalibrateStep();
         PublishDisplayTiles();
         UpdateEdgeHint();
         int breakMinutes = Store.S.BreakMinutes;
@@ -1333,6 +1407,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             State.ImuHz = hz;
             State.TrackingOn = hz > 0;
             State.BiasReady = f.BiasReady;
+            State.Calibrated = f.Calibrated;
             if (picture == null) pose.DrawPose(Now, framePeriod, trackingOptions); // keeps the readings alive with no picture
             (State.YawDeg, State.PitchDeg) = pose.YawPitchDeg;
         }
@@ -1341,6 +1416,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             State.TrackingOn = false;
             State.ImuHz = 0;
         }
+        State.CanCalibrate = zeroKey != null && State.TrackingOn;
         UpdateStatus();
         State.Notify();
     }
@@ -1357,9 +1433,13 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         if (now != pointerScreen) SetPointerScreen(now);
         if (now != null) State.PointerVisitedScreen = true;
         // The pointer has no business on the glasses' own display, where it cannot be found: it is put back at the
-        // nearest point of this PC's screen, so it stops at the edge rather than jumping.
-        if (glassesDisplay is DisplayInfo g && standIn == null && g.Contains(x, y) && Displays.Own(Displays.List()) is DisplayInfo own)
-            Pointer.MoveTo(Math.Clamp(x, own.X, own.X + own.Width - 1), Math.Clamp(y, own.Y, own.Y + own.Height - 1));
+        // nearest point of this PC's screen, so it stops at the edge rather than jumping. With no screen of the PC's own
+        // on (a laptop's turned off, Pierre Zammit, 30 Dec 2026) that is the nearest floating screen.
+        if (glassesDisplay is DisplayInfo g && standIn == null && g.Contains(x, y))
+        {
+            var screens = Displays.Own(Displays.List()) is DisplayInfo own ? new List<DisplayInfo> { own } : floating;
+            if (StrayWindows.Nearest(x, y, screens.Select(WindowSweeper.Bounds)) is (int px, int py)) Pointer.MoveTo(px, py);
+        }
         if (!Store.S.PointerFollowsHead || State.Steady || headPose is not HeadPose pose || now is not int here)
         {
             lookedAt = null;
@@ -1383,6 +1463,28 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         {
             lookedAt = (index, Now);
         }
+    }
+
+    private readonly WindowSweeper sweeper = new();
+
+    /// <summary>
+    /// Windows on the glasses' own display go to the main display, or to the floating screen that is meant to be it while
+    /// Windows still has the glasses as main (StrayWindows). Only while the Space covers that display and the displays
+    /// have settled.
+    /// </summary>
+    private void SweepWindows()
+    {
+        if (picture == null || standIn != null || glassesMirrored || floating.Count == 0 || !DisplaysQuiet) return;
+        List<DisplayInfo> all = Displays.List();
+        // As Windows has it now: the one kept from the last change may have been moved since.
+        if (glassesDisplay is not DisplayInfo was || all.Find(d => d.GdiName == was.GdiName) is not DisplayInfo g) return;
+        DisplayInfo? to = Displays.MainOf(all);
+        if (to == null || to.GdiName == g.GdiName || StrayWindows.IsOn(WindowSweeper.Bounds(to), WindowSweeper.Bounds(g)))
+        {
+            string name = floating[Math.Max(MainDisplay.FloatingIndex(Store.S.MainScreen, floating.Count), 0)].GdiName;
+            to = all.Find(d => d.GdiName == name && d.GdiName != g.GdiName);
+        }
+        if (to != null) sweeper.Sweep(g, to);
     }
 
     private void SetPointerScreen(int? on)
@@ -1525,6 +1627,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
 
     public void Recentre()
     {
+        bool kept = false;
         if (State.Steady)
         {
             settings?.RecentreCanvas();
@@ -1532,21 +1635,25 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         }
         else
         {
-            // Recentre is "in front of me, now": a move by hand is undone first.
-            if (Store.S.OffsetYawDeg != 0 || Store.S.OffsetPitchDeg != 0)
+            // Recentre is "in front of me, now": a move by hand is undone first, but not a height chosen by hand while
+            // the head is near it (RecentreHeight): then only the heading changes.
+            double headPitch = headPose?.HeadYawPitchDeg.Pitch ?? 0;
+            kept = State.TrackingOn && Store.S.HeadTracking
+                && RecentreHeight.Kept(Store.S, headPitch, SpaceLayout.Middle(placements).PitchDeg);
+            if (Store.S.OffsetYawDeg != 0 || (!kept && Store.S.OffsetPitchDeg != 0))
             {
                 Store.Update(s =>
                 {
                     s.OffsetYawDeg = 0;
-                    s.OffsetPitchDeg = 0;
+                    if (!kept) s.OffsetPitchDeg = 0;
                 });
                 Recompute();
             }
             (double yawDeg, _) = SpaceLayout.Middle(placements);
-            headPose?.Recentre(yawDeg, Store.S.RecentreFollowsTilt);
+            headPose?.Recentre(yawDeg, Store.S.RecentreFollowsTilt, keepTilt: kept);
         }
         State.Recentred = true;
-        Log.P("recentre");
+        Log.P(kept ? FormattableString.Invariant($"recentre, sideways only: the height set by hand is kept ({Store.S.OffsetPitchDeg:0.0} deg)") : "recentre");
         State.Notify();
     }
 
@@ -1635,6 +1742,13 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     {
         s.ScreenYawDeg = new List<double>();
         s.ScreenPitchDeg = new List<double>();
+    });
+
+    public void LineUp() => Store.Update(s =>
+    {
+        s.ScreenYawDeg = new List<double>();
+        s.ScreenPitchDeg = new List<double>();
+        s.OffsetPitchDeg = 0;
     });
 
     public void MovePointer(int? toScreen)
