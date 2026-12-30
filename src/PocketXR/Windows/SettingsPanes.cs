@@ -441,7 +441,7 @@ public static class SettingsPanes
                 () => store.S.Taps, v => store.Update(s => s.Taps = v)),
             SettingsParts.SliderRow(b, "Tap sensitivity", () => store.S.TapSensitivity, v => store.Update(s => s.TapSensitivity = (int)Math.Round(v)),
                 (GlassesTaps.SensitivityMin, GlassesTaps.SensitivityMax), 5, v => $"{Math.Round(v)}%"),
-            Kit.Note("Higher counts softer taps, lower only firm ones. On the XBX, a tap right next to a press of the glasses' own buttons is left out."),
+            Kit.Note("Higher counts softer taps, lower only firm ones. Pressing the glasses' own buttons can count as a tap, more so when it is high; on the XBX, taps right next to a press are left out."),
             Kit.Divider(),
             SettingsParts.ToggleRow(b, "Head scroll",
                 "Turn your head a little past the screen in front and the row slides that way. Works in Smooth Follow and in Steady mode, not in Body Anchor, where the screens already stay put.",
@@ -475,11 +475,11 @@ public static class SettingsPanes
             new Segmented(b, title, jobs.Select(j => j.Title()).ToList(), () => Array.IndexOf(jobs, get()),
                 i => store.Update(s => set(s, jobs[i]))));
         FrameworkElement card = Kit.Card("The glasses' buttons",
-            Row("Menu button", () => store.S.ButtonMenu, (s, j) => s.ButtonMenu = j),
+            Row("Menu", () => store.S.ButtonMenu, (s, j) => s.ButtonMenu = j),
             Kit.Divider(),
-            Row("+ button", () => store.S.ButtonPlus, (s, j) => s.ButtonPlus = j),
+            Row("+", () => store.S.ButtonPlus, (s, j) => s.ButtonPlus = j),
             Kit.Divider(),
-            Row("- button", () => store.S.ButtonMinus, (s, j) => s.ButtonMinus = j),
+            Row("-", () => store.S.ButtonMinus, (s, j) => s.ButtonMinus = j),
             Kit.Note("Work while head tracking runs. Brighter and Dimmer change the picture's brightness, the same as Brightness under Picture, not the glasses' own. Tried on a Steam Deck, not yet on a PC."));
         b.Add(() => SettingsParts.Show(state.Glasses is Glasses g && g.Family == GlassesFamily.Air && AirImuProtocol.IsXbx(g.Product), card));
         return card;
