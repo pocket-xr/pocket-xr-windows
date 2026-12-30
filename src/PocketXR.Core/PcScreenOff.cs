@@ -6,10 +6,13 @@ using System.Text;
 namespace PocketXR.Core;
 
 /// <summary>
-/// "Use only the glasses (turn off this PC's screen)": while the Space is drawn, the PC's built-in screen is switched
-/// off, as Windows does by itself on some laptops when glasses are plugged in (a tester's GPD Pocket 4 with XREAL One
-/// Pro glasses, 0.4.21: Windows showed only the glasses, and with Pocket XR's screens added the displays kept
-/// changing). The rules here decide when; the Windows calls are in Platform.PcScreen.
+/// "Use only the glasses (turn off this PC's screen)": while the Space is drawn, the PC's own screens are switched off:
+/// the built-in one and any monitor, never the glasses or a virtual display. Up to 0.4.34 it was only the built-in one,
+/// so on a laptop showing only on a monitor the switch did nothing (Pierre Zammit, 30 Dec 2026).
+///
+/// Windows does the same to the built-in screen by itself on some laptops when glasses are plugged in (a tester's GPD
+/// Pocket 4 with XREAL One Pro glasses, 0.4.21: Windows showed only the glasses, and with Pocket XR's screens added the
+/// displays kept changing). The rules here decide when; the Windows calls are in Platform.PcScreen.
 ///
 /// Never fights Windows or the person: if the screen comes back on while Pocket XR has it off (Win+P, Windows' own
 /// Settings, a driver), Pocket XR lets go and does not turn it off again until the Space has stopped and started.
@@ -36,7 +39,7 @@ public sealed class PcScreenOff
 
     /// <summary>
     /// What to do now. [settingOn]: the switch in Settings. [spaceShown]: the Space is drawn on the glasses, with
-    /// [floating] floating screens on Windows' desktop. [panelActive]: the PC's built-in screen is on now.
+    /// [floating] floating screens on Windows' desktop. [panelActive]: a screen of the PC's own is on now.
     /// </summary>
     public Step Next(bool settingOn, bool spaceShown, int floating, bool panelActive)
     {
@@ -79,17 +82,18 @@ public sealed class PcScreenOff
 
     /// <summary>
     /// The record written before the screen is turned off, so the displays can be put back exactly, even after a crash
-    /// (at the next start): Windows' active display paths and modes as they were, and which path was the PC's screen.
+    /// (at the next start): Windows' active display paths and modes as they were, and which targets were the PC's screens.
     /// </summary>
-    public sealed record Record(byte[] Paths, uint PathCount, byte[] Modes, uint ModeCount, long PanelAdapter, uint PanelTarget, string When);
+    public sealed record Record(byte[] Paths, uint PathCount, byte[] Modes, uint ModeCount, IReadOnlyList<(long Adapter, uint Target)> Panels, string When);
 
     public static string Format(Record r)
     {
         var sb = new StringBuilder();
         sb.Append(Head).Append('\n');
         sb.Append("when ").Append(r.When).Append('\n');
-        sb.Append("panel ").Append(r.PanelAdapter.ToString(CultureInfo.InvariantCulture)).Append(' ')
-            .Append(r.PanelTarget.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        foreach ((long adapter, uint target) in r.Panels)
+            sb.Append("panel ").Append(adapter.ToString(CultureInfo.InvariantCulture)).Append(' ')
+                .Append(target.ToString(CultureInfo.InvariantCulture)).Append('\n');
         sb.Append("paths ").Append(r.PathCount.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(Convert.ToHexString(r.Paths)).Append('\n');
         sb.Append("modes ").Append(r.ModeCount.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(Convert.ToHexString(r.Modes)).Append('\n');
         return sb.ToString();
@@ -101,8 +105,8 @@ public sealed class PcScreenOff
         string[] lines = text.Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length == 0 || lines[0] != Head) return null;
         string when = "";
-        long? adapter = null;
-        uint? target = null, pathCount = null, modeCount = null;
+        var panels = new List<(long Adapter, uint Target)>();
+        uint? pathCount = null, modeCount = null;
         byte[]? paths = null, modes = null;
         try
         {
@@ -115,8 +119,7 @@ public sealed class PcScreenOff
                         when = line.Length > 5 ? line[5..] : "";
                         break;
                     case "panel" when p.Length == 3:
-                        adapter = long.Parse(p[1], CultureInfo.InvariantCulture);
-                        target = uint.Parse(p[2], CultureInfo.InvariantCulture);
+                        panels.Add((long.Parse(p[1], CultureInfo.InvariantCulture), uint.Parse(p[2], CultureInfo.InvariantCulture)));
                         break;
                     case "paths" when p.Length == 3:
                         pathCount = uint.Parse(p[1], CultureInfo.InvariantCulture);
@@ -131,9 +134,9 @@ public sealed class PcScreenOff
         }
         catch (FormatException) { return null; }
         catch (OverflowException) { return null; }
-        if (adapter is not long a || target is not uint t || paths == null || modes == null || pathCount is not uint pc || modeCount is not uint mc) return null;
+        if (panels.Count == 0 || paths == null || modes == null || pathCount is not uint pc || modeCount is not uint mc) return null;
         if (pc == 0 || paths.Length != pc * PathSize || modes.Length != mc * ModeSize) return null;
-        return new Record(paths, pc, modes, mc, a, t, when);
+        return new Record(paths, pc, modes, mc, panels, when);
     }
 
     // MARK: the display paths without the PC's screen
@@ -149,16 +152,26 @@ public sealed class PcScreenOff
     public static bool IsBuiltIn(uint outputTechnology) => outputTechnology is 0x80000000 or 6 or 11 or 13;
 
     /// <summary>
-    /// Windows' active paths and modes ([paths], [modes] as QueryDisplayConfig gives them) without path [drop], the modes
+    /// Whether an active display is one of the PC's own screens, to be turned off: a built-in one always; any other
+    /// unless it is the glasses, or a display made by a driver ([isVirtual], or Windows calls it an indirect virtual
+    /// one), or it gave no name to tell by ([known]: Windows answered who it is).
+    /// </summary>
+    public static bool IsPcScreen(uint outputTechnology, bool known, bool isGlasses, bool isVirtual) =>
+        !isGlasses && !isVirtual && (IsBuiltIn(outputTechnology) || (known && outputTechnology != 17));
+
+    /// <summary>
+    /// Windows' active paths and modes ([paths], [modes] as QueryDisplayConfig gives them) without the paths [drop], the modes
     /// no other path uses taken out and the others' indices renumbered. Each source left keeps its place, all moved
     /// together so the source at [mainAt] (a path index, before the drop) is at 0,0, since Windows refuses a set with
-    /// no display there. Null when [drop] is the only path: nothing would be left on.
+    /// no display there. Null when [drop] is every path: nothing would be left on.
     /// </summary>
-    public static (byte[] Paths, uint PathCount, byte[] Modes, uint ModeCount)? Without(byte[] paths, uint pathCount, byte[] modes, uint modeCount, int drop, int mainAt)
+    public static (byte[] Paths, uint PathCount, byte[] Modes, uint ModeCount)? Without(byte[] paths, uint pathCount, byte[] modes, uint modeCount, IReadOnlyCollection<int> drop, int mainAt)
     {
-        if (drop < 0 || drop >= pathCount || pathCount < 2) return null;
+        var dropped = new HashSet<int>(drop);
+        if (dropped.Count == 0 || dropped.Count >= pathCount) return null;
+        foreach (int d in dropped) if (d < 0 || d >= pathCount) return null;
         var keepPaths = new List<int>();
-        for (int i = 0; i < pathCount; i++) if (i != drop) keepPaths.Add(i);
+        for (int i = 0; i < pathCount; i++) if (!dropped.Contains(i)) keepPaths.Add(i);
         // Modes used by the paths kept, in their old order.
         var used = new SortedSet<uint>();
         foreach (int i in keepPaths)

@@ -204,8 +204,10 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         }
     }
 
-    /// <summary>"Use only the glasses": when the PC's built-in screen is turned off and put back (PcScreenOff).</summary>
+    /// <summary>"Use only the glasses": when the PC's own screens are turned off and put back (PcScreenOff).</summary>
     private readonly PcScreenOff pcScreenOff = new();
+    /// <summary>Why the switch is on but nothing was turned off, as last logged (each reason once).</summary>
+    private string pcScreenWaiting = "";
     /// <summary>Stops Pocket XR and Windows changing the displays back and forth for ever (DisplayChangeGuard).</summary>
     private readonly DisplayChangeGuard changeGuard = new();
     /// <summary>The displays as last logged, so each change to them is logged once.</summary>
@@ -225,7 +227,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     }
 
     /// <summary>
-    /// "Use only the glasses (turn off this PC's screen)": the built-in screen off while the Space is drawn with
+    /// "Use only the glasses (turn off this PC's screen)": the PC's own screens off while the Space is drawn with
     /// floating screens, back as it was as soon as it is not (PcScreenOff, PcScreen).
     /// </summary>
     private void UpdatePcScreen()
@@ -235,7 +237,15 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         bool settingOn = Store.S.GlassesOnlyPcOff;
         // Only looked at when it matters: the switch on, or the screen held off.
         if (!settingOn && !pcScreenOff.Held) return;
-        PcScreenOff.Step step = pcScreenOff.Next(settingOn, shown, floating.Count, PcScreen.BuiltInActive());
+        bool active = PcScreen.AnyActive();
+        PcScreenOff.Step step = pcScreenOff.Next(settingOn, shown, floating.Count, active);
+        // Said once when the switch has nothing to do, so a log shows why (Pierre's of 30 Dec 2026 said nothing).
+        string waiting = !settingOn || pcScreenOff.Held || step != PcScreenOff.Step.None || pcScreenOff.Yielded ? ""
+            : !shown ? "the Space is not drawn on the glasses"
+            : floating.Count == 0 ? "there are no floating screens, so nothing would be left to see"
+            : !active ? "no screen of this PC's own is on" : "";
+        if (waiting.Length > 0 && waiting != pcScreenWaiting) Log.P($"this PC's screen: nothing to turn off now: {waiting}");
+        pcScreenWaiting = waiting;
         switch (step)
         {
             case PcScreenOff.Step.TurnOff:
@@ -247,10 +257,10 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
                 int index = MainDisplay.FloatingIndex(Store.S.MainScreen, floating.Count);
                 if (index < 0) index = 0;
                 string main = floating[index].GdiName;
-                bool ok = PcScreen.TurnOff(main, out string why);
+                bool ok = PcScreen.TurnOff(main, out int count, out string why);
                 pcScreenOff.Done(step, ok);
                 Log.P(ok
-                    ? $"this PC's screen: off while the Space is drawn (Use only the glasses); {main} is the main display"
+                    ? $"this PC's screen: {(count == 1 ? "off" : $"all {count} off")} while the Space is drawn (Use only the glasses); {main} is the main display"
                     : $"this PC's screen: not turned off: {why}; not tried again until the Space stops");
                 break;
             }
@@ -265,7 +275,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         }
     }
 
-    /// <summary>The PC's built-in screen back as it was, if Pocket XR has it off.</summary>
+    /// <summary>The PC's own screens back as they were, if Pocket XR has it off.</summary>
     private void RestorePcScreen(string why)
     {
         if (!pcScreenOff.Held) return;

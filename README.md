@@ -62,6 +62,8 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   not yet with glasses.
 - **Only the glasses, with the PC's own screen off**: windows left on the glasses' own display, which the Space covers, are
   moved to the main display about once a second, and the pointer is kept off it. Not yet with glasses.
+  **Use only the glasses** (Settings, Screens) turns off every screen of the PC's own, a monitor as well as a laptop's
+  built-in one. The monitor part is checked by sums, not yet with a monitor and glasses.
 - **Recentre and height**: Recentre brings the screens to where you look, up and down as well as sideways, as on the Steam
   Deck. With **Recentre follows head tilt** off (Settings, Head tracking) it only turns them sideways, and a height you
   gave them by hand is kept while you look within 25 degrees of them. Asked for by Pierre Zammit; not yet with glasses.
