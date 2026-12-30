@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 
 namespace PocketXR.Core;
 
@@ -23,12 +24,16 @@ namespace PocketXR.Core;
 /// Tap sensitivity, 25% to 300% (100 the values above): above 100 softer, less sudden jolts count (the jolt and jump a
 /// tap needs are divided by it), below 100 only firmer ones. On the Deck Pierre found 25% just enough that pressing the
 /// glasses' buttons doesn't count. Untested with real taps on Windows.
+///
+/// A press of the glasses' own buttons jolts the frame like a tap, so a run with a button report within ButtonGuardS of
+/// it does nothing (the Deck's 0.7.22). Only the XBX reports its buttons.
 /// </summary>
 public sealed class GlassesTaps
 {
     public const double G = 9.81;
     public const double LogG = 0.15, TapG = 0.25, JerkG = 0.15, JerkS = 0.003, SettleS = 0.008, SpikeMaxS = 0.15;
     public const double QuietBeforeS = 0.06, TapGapMinS = 0.2, TapGapMaxS = 0.7, RunEndS = 0.75, WarmupS = 0.5;
+    public const double ButtonGuardS = 0.4;
     public const double AvgS = 0.03, TurnAvgS = 0.15;
     public static readonly double TurnMax = 60 * Math.PI / 180; // rad/s
     public const int SensitivityMin = 25, SensitivityMax = 300, LogMax = 120;
@@ -49,6 +54,10 @@ public sealed class GlassesTaps
     private double quietFrom;
     private Jolt? jolt;
     private readonly List<double> taps = new();
+
+    /// <summary>The time of the last motion report, and of the glasses' button reports on that clock (Button()).</summary>
+    private double seen = double.NaN;
+    private readonly List<double> buttons = new();
 
     public int Sensitivity { get; private set; }
     public double TapGNow { get; private set; }
@@ -88,6 +97,23 @@ public sealed class GlassesTaps
         taps.Clear();
     }
 
+    /// <summary>A report from the glasses' buttons, any action, from any thread: taps next to it were the press.</summary>
+    public void Button()
+    {
+        double t = Volatile.Read(ref seen);
+        if (double.IsNaN(t)) return;
+        lock (buttons)
+        {
+            buttons.RemoveAll(b => Math.Abs(t - b) >= 5);
+            buttons.Add(t);
+        }
+    }
+
+    private bool NearButton(double first, double last)
+    {
+        lock (buttons) return buttons.Exists(b => b >= first - ButtonGuardS && b <= last + ButtonGuardS);
+    }
+
     /// <summary>Whether a jolt is going on now (for checks).</summary>
     public bool InJolt => jolt != null;
 
@@ -97,6 +123,7 @@ public sealed class GlassesTaps
     /// <summary>One motion sample: time in seconds, gyro in rad/s, acceleration in m/s².</summary>
     public void Feed(double t, Vec3 gyro, Vec3 accel)
     {
+        Volatile.Write(ref seen, t);
         if (lastT is not double last || !(t - last > 0 && t - last < 0.1))
         {
             Reset(); // the first report, or a gap in the reports: start again
@@ -149,8 +176,10 @@ public sealed class GlassesTaps
         if (taps.Count > 0 && jolt == null && t - taps[^1] > RunEndS)
         {
             int n = taps.Count;
+            bool press = NearButton(taps[0], taps[^1]);
             taps.Clear();
-            if (n is 2 or 3) onTaps(n);
+            if (press) Log(t, $"taps: a run of {n} ended next to a press of the glasses' buttons: the press, not taps");
+            else if (n is 2 or 3) onTaps(n);
             else Log(t, $"taps: a run of {n} ended: only two or three do something");
         }
     }

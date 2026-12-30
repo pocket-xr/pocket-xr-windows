@@ -16,7 +16,7 @@ public static class TapChecks
     /// each time in tapsAt, the frame ringing at ringG for ringS after it; the runs reported.</summary>
     private static List<int> Run(double seconds, Func<double, Vec3>? accel = null, Func<double, Vec3>? gyro = null,
         double[]? tapsAt = null, double tapG = 2.0, double tapS = 0.004, double t0 = 100.0, double ringG = 0.1, double ringS = 0.04,
-        List<string>? lines = null, int sensitivity = 100)
+        List<string>? lines = null, int sensitivity = 100, double[]? buttonsAt = null)
     {
         var got = new List<int>();
         var tp = new GlassesTaps(got.Add, lines == null ? null : lines.Add, sensitivity);
@@ -32,6 +32,7 @@ public static class TapChecks
                 else if (at + tapS <= t && t < at + ringS) az += ringG * Math.Sin((t - at) * 2 * Math.PI * 150);
             }
             Vec3 w = gyro?.Invoke(t) ?? Vec3.Zero;
+            if (buttonsAt != null && buttonsAt.Any(at => at <= t && t < at + 1 / Hz)) tp.Button();
             tp.Feed(t0 + t, new Vec3(Rad(w.X), Rad(w.Y), Rad(w.Z)), new Vec3(ax, ay, az) * GlassesTaps.G);
         }
         return got;
@@ -133,5 +134,61 @@ public static class TapChecks
         var back = SpaceSettings.Decode(on.Encode());
         Check.That(back.Taps && back.TapSensitivity == 40, "the switch and the sensitivity are saved");
         Check.That(new SpaceSettings { TapSensitivity = 900 }.Clamped.TapSensitivity == 300, "a sensitivity out of range is held to 25 to 300");
+        ButtonChecks();
+    }
+
+    /// <summary>The XBX's own buttons: the Steam Deck's tests (0.7.21, 0.7.22).</summary>
+    private static void ButtonChecks()
+    {
+        byte[] Frame(int button, int action, int value = 0)
+        {
+            var f = new byte[64]; // padded, as a report is
+            AirImuProtocol.McuCommand(GlassesButtons.Message, new byte[] { (byte)button, 0, 0, 0, (byte)action, 0, 0, 0, (byte)value }).CopyTo(f, 0);
+            return f;
+        }
+        Check.That(AirImuProtocol.McuParse(Frame(2, 16)) is (0x6C05, { Length: 9 }), "an MCU frame's id and data, without the padding");
+        Check.That(GlassesButtons.Parse(Frame(3, 17, 5)) == new GlassesButtons.Report(3, 17, 5), "a button report is read");
+        Check.That(GlassesButtons.Parse(AirImuProtocol.McuHeartbeat(1)) == null && GlassesButtons.Parse(new byte[64]) == null
+            && GlassesButtons.Parse(new byte[] { 0xFD, 1 }) == null, "other frames, and short ones, are not buttons");
+        Check.That(GlassesButtons.Parse(AirImuProtocol.McuCommand(GlassesButtons.Message, new byte[] { 1, 0, 0 })) == null, "a button report cut short is left alone");
+
+        var pressed = new List<int>();
+        var buttons = new GlassesButtons();
+        double now = 100;
+        void Hear(int button, params int[] actions)
+        {
+            foreach (int action in actions)
+            {
+                if (buttons.Pressed(new(button, action, 0), now)) pressed.Add(button);
+                now += 0.004;
+            }
+        }
+        Hear(2, 16, 17, 1);
+        Check.That(Is(pressed, 2), $"one press, three reports: one job {Show(pressed)}");
+        pressed.Clear();
+        for (int i = 0; i < 3; i++) { Hear(3, 16, 17, 1); now += 0.24; }
+        Check.That(Is(pressed, 3, 3, 3), $"three presses 250 ms apart are three {Show(pressed)}");
+        pressed.Clear();
+        Hear(1, 5, 6, 5);
+        now += 0.5;
+        Hear(1, 5);
+        Check.That(Is(pressed, 1, 1), $"glasses that never send 16: a burst counts once {Show(pressed)}");
+
+        var lines = new List<string>();
+        Check.That(Run(2.5, tapsAt: new[] { 1.0, 1.25 }, buttonsAt: new[] { 1.1 }, lines: lines).Count == 0, "taps next to a button press do nothing");
+        Check.That(lines.Any(l => l.Contains("the press, not taps")), "and the log says why");
+        Check.That(Run(2.5, tapsAt: new[] { 1.0, 1.25 }, buttonsAt: new[] { 1.6 }).Count == 0, "a press up to 0.4 s after the last tap counts too");
+        Check.That(Is(Run(3.0, tapsAt: new[] { 1.5, 1.75 }, buttonsAt: new[] { 0.9 }), 2), "taps well clear of a press still count");
+
+        var s = new SpaceSettings();
+        Check.That(s.JobOf(1) == ButtonJob.Recentre && s.JobOf(2) == ButtonJob.Brighter && s.JobOf(3) == ButtonJob.Dimmer
+            && s.JobOf(4) == ButtonJob.Nothing, "the buttons' jobs at first are the Steam Deck's");
+        var set = new SpaceSettings { ButtonMenu = ButtonJob.Nothing, ButtonPlus = ButtonJob.NextLayout, ButtonMinus = ButtonJob.Recentre };
+        SpaceSettings back = SpaceSettings.Decode(set.Encode());
+        Check.That(back.JobOf(1) == ButtonJob.Nothing && back.JobOf(2) == ButtonJob.NextLayout && back.JobOf(3) == ButtonJob.Recentre, "the jobs are saved");
+        Check.That(ButtonJobExt.AllCases.All(j => ButtonJobExt.FromRawValue(j.RawValue()) == j) && ButtonJobExt.FromRawValue("x") == null, "each job reads back from its saved name");
+        double b = 1.0;
+        for (int i = 0; i < 9; i++) b = GlassesButtons.Stepped(b, up: false);
+        Check.That(b == 0.3 && GlassesButtons.Stepped(1.0, up: true) == 1.0 && GlassesButtons.Stepped(0.3, up: true) == 0.4, "Brighter and Dimmer step by 10%, held to 30 to 100%");
     }
 }

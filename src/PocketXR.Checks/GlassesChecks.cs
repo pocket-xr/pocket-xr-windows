@@ -94,9 +94,9 @@ public static class GlassesChecks
         Check.That(AirImuProtocol.HexStart(Enumerable.Range(0, 20).Select(i => (byte)i).ToArray(), 4) == "00 01 02 03 ... (20 bytes)",
                    "the first bytes of a report, in hex");
 
-        // The XBX A01+'s tries: interface 1 alone, with the MCU woken on 0, then interface 2. An Air 2 tries only its own.
+        // The XBX A01+'s tries: interface 1 with the MCU woken on 0, alone, then interface 2. An Air 2 tries only its own.
         var xbxTries = AirImuProtocol.Tries(0x0442, new[] { 0, 1, 2 });
-        Check.That(xbxTries.SequenceEqual(new[] { (1, false), (1, true), (2, true) }), "the XBX: 1, then 1 with the heartbeat, then 2");
+        Check.That(xbxTries.SequenceEqual(new[] { (1, true), (1, false), (2, true) }), "the XBX: 1 with the heartbeat, then 1 alone, then 2");
         Check.That(AirImuProtocol.Tries(0x0440, new[] { 1 }).SequenceEqual(new[] { (1, false) }), "with no interface 0 listed, no heartbeat");
         Check.That(AirImuProtocol.Tries(0x0428, new[] { 0, 1, 2, 3, 4 }).SequenceEqual(new[] { (3, false) }), "the Air 2: interface 3 only");
         Check.That(AirImuProtocol.Tries(0x0426, new[] { 0, 1, 2, 3 }).SequenceEqual(new[] { (2, false) }), "the Air 2 Ultra: interface 2 only");

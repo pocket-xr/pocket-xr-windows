@@ -143,22 +143,33 @@ public static class AirImuProtocol
     }
 
     /// <summary>
-    /// The XBX's tries, in order, as (interface, with the MCU heartbeat): interface 1 alone, then interface 1 with the
-    /// MCU woken on 0, then any other interface the glasses have (2 on the A01+), still with the heartbeat. Other Air
-    /// models: their IMU interface only, never another one.
+    /// The XBX's tries, in order, as (interface, with the MCU heartbeat): interface 1 with the MCU woken on 0, as the
+    /// Steam Deck does, because the glasses only report their buttons while the heartbeat runs; interface 1 alone, for
+    /// when the MCU does not answer; then any other interface the glasses have (2 on the A01+), with the heartbeat.
+    /// Other Air models: their IMU interface only, never another one.
     /// </summary>
     public static List<(int Interface, bool Heartbeat)> Tries(int product, IEnumerable<int> interfaces)
     {
         var have = interfaces.Distinct().OrderBy(i => i).ToList();
         int imu = ImuInterface(product);
         var tries = new List<(int, bool)>();
+        bool mcu = IsXbx(product) && have.Contains(McuInterface);
+        if (mcu && have.Contains(imu)) tries.Add((imu, true));
         if (have.Contains(imu)) tries.Add((imu, false));
         if (!IsXbx(product)) return tries;
-        bool mcu = have.Contains(McuInterface);
-        if (mcu && have.Contains(imu)) tries.Add((imu, true));
         foreach (int i in have)
             if (i != McuInterface && i != imu) tries.Add((i, mcu));
         return tries;
+    }
+
+    /// <summary>The message id and data of an MCU frame, or null. The data is as long as the frame's length field says
+    /// (17 + data), without the report's padding; a length that cannot be right takes the whole report.</summary>
+    public static (int Id, byte[] Data)? McuParse(byte[] frame)
+    {
+        if (frame.Length < 22 || frame[0] != McuHead) return null;
+        int length = frame[5] | frame[6] << 8;
+        int end = length >= 17 && length <= frame.Length - 5 ? 5 + length : frame.Length;
+        return (frame[15] | frame[16] << 8, frame[22..end]);
     }
 
     /// <summary>The first bytes of a report in hex, for the log: "01 02 1a ... (64 bytes)".</summary>

@@ -45,6 +45,10 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   tracking Pocket XR reads, with the Steam Deck's detector and thresholds: a jolt of 0.8 g or more from the 30 ms
   average, quiet before it, back within 40 ms, while the head turns slower than 60 degrees a second, in runs of 2 or 3.
   Asked for by Pierre Zammit.
+- **The XBX's own buttons** (Settings, Head tracking, while an XREAL XBX A01 or A01+ is plugged in): Menu, + and - each
+  recentre, make the picture brighter or dimmer, go to the next layout, or do nothing. At first Menu recentres and + and
+  - change the brightness. A press no longer counts as a tap on the glasses. As in Pocket XR for Steam Deck, where it was
+  tried; not yet tried on a PC. Asked for by Pierre Zammit.
 - **Portrait screens** (Settings, Space): any floating screen turned on its side, 1080 x 1920, for code or long pages;
   Windows turns it, so apps lay out tall. Tried on a PC with Apollo's driver (turned and back, the capture's turn
   undone as for the Steam Deck's own panel); not yet in glasses or with Parsec's driver. Since 0.4.10 each screen is

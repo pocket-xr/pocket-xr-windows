@@ -412,6 +412,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public bool Taps = false;
     /// <summary>Tap sensitivity, percent, 25 to 300 (GlassesTaps.SetSensitivity): 100 the Steam Deck's values.</summary>
     public int TapSensitivity = 100;
+    /// <summary>What the XBX's own buttons do (GlassesButtons): Menu, + and -. The Steam Deck's jobs at first.</summary>
+    public ButtonJob ButtonMenu = ButtonJob.Recentre, ButtonPlus = ButtonJob.Brighter, ButtonMinus = ButtonJob.Dimmer;
     /// <summary>Floating screens turned to portrait (1080 x 1920, for code), by number: bit 0 screen 1 ... bit 5 screen 6.
     /// None at first.</summary>
     public int PortraitScreens = 0;
@@ -488,6 +490,9 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public static readonly (double LowerBound, double UpperBound) DistanceRange = (0.5, 6.0);
     public static readonly (double LowerBound, double UpperBound) CurveRange = (0.0, 2.5);
     public static readonly (double LowerBound, double UpperBound) IpdRange = (54.0, 74.0);
+    /// <summary>The job of the XBX's physical button [button] (1 Menu, 2 +, 3 -); any other does nothing.</summary>
+    public ButtonJob JobOf(int button) => button switch { 1 => ButtonMenu, 2 => ButtonPlus, 3 => ButtonMinus, _ => ButtonJob.Nothing };
+
     public static readonly (double LowerBound, double UpperBound) BrightnessRange = (0.3, 1.0);
     public static readonly (double LowerBound, double UpperBound) DelayRange = (0.0, 40.0);
     public static readonly (double LowerBound, double UpperBound) DriftTrimRange = (-6.0, 6.0);
@@ -672,6 +677,9 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         HeadScroll = other.HeadScroll;
         Taps = other.Taps;
         TapSensitivity = other.TapSensitivity;
+        ButtonMenu = other.ButtonMenu;
+        ButtonPlus = other.ButtonPlus;
+        ButtonMinus = other.ButtonMinus;
         PortraitScreens = other.PortraitScreens;
         PcSide = other.PcSide;
         MainScreen = other.MainScreen;
@@ -714,7 +722,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             && EdgeFade == other.EdgeFade && Brightness == other.Brightness && HeadTracking == other.HeadTracking
             && TrackingMode == other.TrackingMode && RecentreFollowsTilt == other.RecentreFollowsTilt
             && DrawSmoothing == other.DrawSmoothing && StillLock == other.StillLock
-            && DisplayDelayMs == other.DisplayDelayMs && DriftTrimDegMin == other.DriftTrimDegMin && HeadScroll == other.HeadScroll && Taps == other.Taps && TapSensitivity == other.TapSensitivity && PortraitScreens == other.PortraitScreens && PcSide == other.PcSide && MainScreen == other.MainScreen
+            && DisplayDelayMs == other.DisplayDelayMs && DriftTrimDegMin == other.DriftTrimDegMin && HeadScroll == other.HeadScroll && Taps == other.Taps && TapSensitivity == other.TapSensitivity
+            && ButtonMenu == other.ButtonMenu && ButtonPlus == other.ButtonPlus && ButtonMinus == other.ButtonMinus && PortraitScreens == other.PortraitScreens && PcSide == other.PcSide && MainScreen == other.MainScreen
             && PointerFollowsHead == other.PointerFollowsHead && SteadySixDof == other.SteadySixDof && SteadyOn == other.SteadyOn
             && HidTracking == other.HidTracking && Shortcuts == other.Shortcuts && LaunchAtLogin == other.LaunchAtLogin
             && TourSeen == other.TourSeen && PanelAtStart == other.PanelAtStart
@@ -794,6 +803,9 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             ("headScroll", x => x.WriteBooleanValue(HeadScroll)),
             ("taps", x => x.WriteBooleanValue(Taps)),
             ("tapSensitivity", x => x.WriteNumberValue(TapSensitivity)),
+            ("buttonMenu", x => x.WriteStringValue(ButtonMenu.RawValue())),
+            ("buttonPlus", x => x.WriteStringValue(ButtonPlus.RawValue())),
+            ("buttonMinus", x => x.WriteStringValue(ButtonMinus.RawValue())),
             ("portraitScreens", x => x.WriteNumberValue(PortraitScreens)),
             ("pcSide", x => x.WriteStringValue(PcSide.Raw())),
             ("mainScreen", x => x.WriteNumberValue(MainScreen)),
@@ -884,6 +896,9 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         if (SpaceSettingsJson.Has(c, "headScroll", out v)) s.HeadScroll = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "taps", out v)) s.Taps = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "tapSensitivity", out v)) s.TapSensitivity = SpaceSettingsJson.Int(v);
+        if (SpaceSettingsJson.Has(c, "buttonMenu", out v)) s.ButtonMenu = ButtonJobExt.FromRawValue(SpaceSettingsJson.String(v)) ?? s.ButtonMenu;
+        if (SpaceSettingsJson.Has(c, "buttonPlus", out v)) s.ButtonPlus = ButtonJobExt.FromRawValue(SpaceSettingsJson.String(v)) ?? s.ButtonPlus;
+        if (SpaceSettingsJson.Has(c, "buttonMinus", out v)) s.ButtonMinus = ButtonJobExt.FromRawValue(SpaceSettingsJson.String(v)) ?? s.ButtonMinus;
         if (SpaceSettingsJson.Has(c, "portraitScreens", out v)) s.PortraitScreens = SpaceSettingsJson.Int(v);
         if (SpaceSettingsJson.Has(c, "pcSide", out v)) s.PcSide = PcSideExt.FromRaw(SpaceSettingsJson.String(v));
         if (SpaceSettingsJson.Has(c, "mainScreen", out v)) s.MainScreen = SpaceSettingsJson.Int(v);
