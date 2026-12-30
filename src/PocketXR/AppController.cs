@@ -734,7 +734,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         }
         if (useHid)
         {
-            var r = new HidImuReader(g, Report);
+            var r = new HidImuReader(g, Report, n => ui.BeginInvoke(() => ButtonPressed(n)), () => taps?.Button());
             r.Start();
             hidImu = r;
         }
@@ -826,6 +826,22 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         Log.P($"taps on the glasses: {n}, {(n == 2 ? "recentre" : "next layout")}");
         if (n == 2) Recentre();
         else if (n == 3) Adjust(SpaceAdjust.NextLayout);
+    }
+
+    /// <summary>A press of one of the XBX's own buttons (1 Menu, 2 +, 3 -): the job Settings gives it.</summary>
+    private void ButtonPressed(int button)
+    {
+        if (quitting) return;
+        ButtonJob job = Store.S.JobOf(button);
+        Log.P($"glasses button {button} pressed: {job.Title().ToLowerInvariant()}");
+        switch (job)
+        {
+            case ButtonJob.Recentre: Recentre(); break;
+            case ButtonJob.NextLayout: Adjust(SpaceAdjust.NextLayout); break;
+            case ButtonJob.Brighter or ButtonJob.Dimmer:
+                Store.Update(s => s.Brightness = GlassesButtons.Stepped(s.Brightness, job == ButtonJob.Brighter));
+                break;
+        }
     }
 
     /// <summary>The last "no display is theirs" line logged, so it is said once per change.</summary>

@@ -441,7 +441,7 @@ public static class SettingsPanes
                 () => store.S.Taps, v => store.Update(s => s.Taps = v)),
             SettingsParts.SliderRow(b, "Tap sensitivity", () => store.S.TapSensitivity, v => store.Update(s => s.TapSensitivity = (int)Math.Round(v)),
                 (GlassesTaps.SensitivityMin, GlassesTaps.SensitivityMax), 5, v => $"{Math.Round(v)}%"),
-            Kit.Note("Higher counts softer taps, lower only firm ones. Pressing the glasses' own buttons can count as a tap, more so when it is high: on a Steam Deck a tester found 25% just enough that they don't."),
+            Kit.Note("Higher counts softer taps, lower only firm ones. Pressing the glasses' own buttons can count as a tap, more so when it is high; on the XBX, taps right next to a press are left out."),
             Kit.Divider(),
             SettingsParts.ToggleRow(b, "Head scroll",
                 "Turn your head a little past the screen in front and the row slides that way. Works in Smooth Follow and in Steady mode, not in Body Anchor, where the screens already stay put.",
@@ -451,6 +451,7 @@ public static class SettingsPanes
                 "The pointer jumps to the screen you look at when it is on another screen.",
                 () => store.S.PointerFollowsHead, v => store.Update(s => s.PointerFollowsHead = v)));
 
+        yield return ButtonsCard(store, state, b);
         yield return TrackingNow(state, b);
         yield return DriftCard(store, state, actions, b);
 
@@ -464,6 +465,24 @@ public static class SettingsPanes
             SettingsParts.SliderRow(b, "Glasses display delay", () => store.S.DisplayDelayMs, v => store.Update(s => s.DisplayDelayMs = v),
                 SpaceSettings.DelayRange, 1, SettingsFormat.Milliseconds),
             Kit.Note("How far ahead Pocket XR works out where your head will be, to make up for the time the glasses take to show a frame."));
+    }
+
+    /// <summary>What the XBX's own buttons do; shown while an XBX is plugged in, the only glasses that report them.</summary>
+    private static FrameworkElement ButtonsCard(SettingsStore store, AppState state, Binder b)
+    {
+        ButtonJob[] jobs = ButtonJobExt.AllCases;
+        SettingsRow Row(string title, Func<ButtonJob> get, Action<SpaceSettings, ButtonJob> set) => new(title, null,
+            new Segmented(b, title, jobs.Select(j => j.Title()).ToList(), () => Array.IndexOf(jobs, get()),
+                i => store.Update(s => set(s, jobs[i]))));
+        FrameworkElement card = Kit.Card("The glasses' buttons",
+            Row("Menu", () => store.S.ButtonMenu, (s, j) => s.ButtonMenu = j),
+            Kit.Divider(),
+            Row("+", () => store.S.ButtonPlus, (s, j) => s.ButtonPlus = j),
+            Kit.Divider(),
+            Row("-", () => store.S.ButtonMinus, (s, j) => s.ButtonMinus = j),
+            Kit.Note("Work while head tracking runs. Brighter and Dimmer change the picture's brightness, the same as Brightness under Picture, not the glasses' own. Tried on a Steam Deck, not yet on a PC."));
+        b.Add(() => SettingsParts.Show(state.Glasses is Glasses g && g.Family == GlassesFamily.Air && AirImuProtocol.IsXbx(g.Product), card));
+        return card;
     }
 
     /// <summary>Against the screens creeping sideways: the hold-still calibration, and a trim for what is left.</summary>

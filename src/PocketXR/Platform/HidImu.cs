@@ -29,12 +29,16 @@ namespace PocketXR.Platform;
 /// What is written to the glasses: only the Air's stream command (0x19, start or stop), VITURE's raw stream command
 /// (0x0301, start or stop) and the first generation's motion command (0x15, start or stop), exactly as
 /// AirImuProtocol, VitureImuProtocol and VitureGen1Protocol build them; and on the XBX A01 and
-/// A01+, only if interface 1 stays silent, the MCU's start-up handshake and heartbeat on interface 0 (AirImuProtocol's
-/// MCU part, from Pocket XR for Steam Deck 0.6.1). Nothing else.
+/// A01+ the MCU's start-up handshake and heartbeat on interface 0 (AirImuProtocol's MCU part, from Pocket XR for Steam
+/// Deck 0.6.1). Nothing else.
 ///
-/// The XBX: interface 1 alone first; if it sends no samples for about 6 s, the MCU on interface 0 is woken and kept
-/// awake (0x1A every 100 ms) and interface 1 is asked again, then interface 2. Whichever streams is used and logged;
-/// the heartbeat stops when tracking stops. The first reports from each interface are logged in hex.
+/// The XBX: the MCU on interface 0 is woken and kept awake (0x1A every 100 ms) and interface 1 is asked, as on the Deck:
+/// the glasses report their buttons only while the heartbeat runs. If the MCU does not answer, interface 1 alone; if 1
+/// stays silent, interface 2. Whichever streams is used and logged; the heartbeat stops when tracking stops. The first
+/// reports from each interface are logged in hex.
+///
+/// [onButton] is called with the physical button once a press, [onButtonReport] with every button report (GlassesTaps
+/// uses it to leave presses out), both on the heartbeat's thread.
 ///
 /// Needs no administrator rights and no permission. [onSample] is called on the reader's own thread.
 /// </summary>
@@ -48,6 +52,8 @@ public sealed class HidImuReader
 
     private readonly Glasses glasses;
     private readonly Action<ImuSample> onSample;
+    private readonly Action<int>? onButton;
+    private readonly Action? onButtonReport;
     private readonly object gate = new();
     private volatile bool stopped;
     private bool started;
@@ -69,10 +75,12 @@ public sealed class HidImuReader
     /// <summary>"USB HID (XREAL Air 2)" once reports arrive, else null.</summary>
     public string? ConnectedVia { get { lock (gate) return connectedVia; } }
 
-    public HidImuReader(Glasses glasses, Action<ImuSample> onSample)
+    public HidImuReader(Glasses glasses, Action<ImuSample> onSample, Action<int>? onButton = null, Action? onButtonReport = null)
     {
         this.glasses = glasses;
         this.onSample = onSample;
+        this.onButton = onButton;
+        this.onButtonReport = onButtonReport;
     }
 
     /// <summary>Opens the device's IMU interface, sends the start command and reads, on its own thread. Does nothing
@@ -151,8 +159,8 @@ public sealed class HidImuReader
     }
 
     /// <summary>
-    /// The Air family's tries (AirImuProtocol.Tries): the IMU's own interface; on the XBX, if it stays silent, again
-    /// with the MCU woken on interface 0, then interface 2. True if one streamed (until it stopped).
+    /// The Air family's tries (AirImuProtocol.Tries): the IMU's own interface, on the XBX with the MCU woken on
+    /// interface 0 first, then alone if the MCU did not answer, then interface 2. True if one streamed (until it stopped).
     /// </summary>
     private bool TryAir(List<Candidate> found)
     {
@@ -162,10 +170,12 @@ public sealed class HidImuReader
         foreach (var (number, heartbeat) in AirImuProtocol.Tries(glasses.Product, byNumber.Keys))
         {
             if (stopped) break;
+            // Interface 1 alone is for an MCU that did not answer; with it awake, that try has been made.
+            if (!heartbeat && mcu != null) continue;
             if (heartbeat && mcu == null)
             {
-                mcu = McuLink.Start(byNumber[AirImuProtocol.McuInterface], () => stopped);
-                // No MCU: asking interface 1 again would change nothing; other interfaces are still tried.
+                mcu = McuLink.Start(byNumber[AirImuProtocol.McuInterface], () => stopped, onButton, onButtonReport);
+                // No MCU: interface 1 alone comes next; other interfaces are still tried.
                 if (mcu == null && number == AirImuProtocol.ImuInterface(glasses.Product)) continue;
             }
             tryNote = $"interface {number}{(mcu != null ? ", with the MCU heartbeat" : "")}";
@@ -629,11 +639,16 @@ public sealed class HidImuReader
         private volatile bool running = true;
         private Thread? beat;
         private int logged;
+        private readonly GlassesButtons buttons = new();
+        private readonly Action<int>? onButton;
+        private readonly Action? onButtonReport;
 
-        private McuLink(SafeFileHandle device, Candidate c)
+        private McuLink(SafeFileHandle device, Candidate c, Action<int>? onButton, Action? onButtonReport)
         {
             this.device = device;
             this.c = c;
+            this.onButton = onButton;
+            this.onButtonReport = onButtonReport;
             inLength = Math.Max(AirImuProtocol.PacketBytes, c.MaxInput) + 1;
             outLength = Math.Max(AirImuProtocol.PacketBytes, c.MaxOutput) + 1;
             buffer = Marshal.AllocHGlobal(inLength);
@@ -643,7 +658,7 @@ public sealed class HidImuReader
         private static ulong NowNs() => (ulong)(Stopwatch.GetTimestamp() * (1_000_000_000.0 / Stopwatch.Frequency));
 
         /// <summary>Opens the MCU, sends the handshake, and starts the heartbeat. Null if it did not answer.</summary>
-        public static McuLink? Start(Candidate c, Func<bool> stopped)
+        public static McuLink? Start(Candidate c, Func<bool> stopped, Action<int>? onButton, Action? onButtonReport)
         {
             SafeFileHandle device = CreateFileW(c.Path, 0xC0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
             if (device.IsInvalid)
@@ -652,7 +667,7 @@ public sealed class HidImuReader
                 device.Dispose();
                 return null;
             }
-            var link = new McuLink(device, c);
+            var link = new McuLink(device, c, onButton, onButtonReport);
             try
             {
                 long until = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 5;
@@ -699,13 +714,30 @@ public sealed class HidImuReader
                     if (running) Log.P("hid imu: MCU heartbeat stopped: the write failed");
                     return;
                 }
-                // Answers and button reports are read so they do not pile up; the first few are logged.
+                // Answers are read so they do not pile up, the first few logged; button reports are acted on.
                 long until = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 10;
                 while (running && Stopwatch.GetTimestamp() < until)
                 {
                     int left = (int)Math.Max(1, (until - Stopwatch.GetTimestamp()) * 1000 / Stopwatch.Frequency);
-                    if (Read(left) is { Length: 0 }) return; // unplugged
+                    byte[]? report = Read(left);
+                    if (report is { Length: 0 }) return; // unplugged
+                    if (report != null) Heard(report);
                 }
+            }
+        }
+
+        private void Heard(byte[] frame)
+        {
+            if (GlassesButtons.Parse(frame) is not GlassesButtons.Report r) return;
+            Log.P($"hid imu: glasses button {r.Button}, action {r.Action}, value {r.Value}");
+            try
+            {
+                onButtonReport?.Invoke();
+                if (buttons.Pressed(r, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency)) onButton?.Invoke(r.Button);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Log.P($"hid imu: glasses button {r.Button}: its job failed: {e.Message}"); // the heartbeat goes on
             }
         }
 
