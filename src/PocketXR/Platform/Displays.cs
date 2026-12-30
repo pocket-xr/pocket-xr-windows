@@ -167,6 +167,16 @@ public static class Displays
             && !VirtualDisplays.IsVirtualDevicePath(Wide(target, 164, 128));
     }
 
+    /// <summary>Whether the active display at this target is one of the PC's own screens (PcScreenOff.IsPcScreen).</summary>
+    internal static bool IsPcScreenTarget(long adapter, uint id, uint outputTechnology)
+    {
+        byte[]? target = DeviceInfo(GetTargetName, 420, adapter, id);
+        string path = target == null ? "" : Wide(target, 164, 128);
+        return PcScreenOff.IsPcScreen(outputTechnology, known: path.Length > 0,
+            isGlasses: target != null && Core.Glasses.IsGlassesScreenName(Wide(target, 36, 64)),
+            isVirtual: VirtualDisplays.IsVirtualDevicePath(path));
+    }
+
     /// <summary>Every path Windows could use (QDC_ALL_PATHS), active ones first, with the modes of the active ones.</summary>
     private static (byte[] Paths, uint PathCount, byte[] Modes, uint ModeCount)? AllPaths()
     {

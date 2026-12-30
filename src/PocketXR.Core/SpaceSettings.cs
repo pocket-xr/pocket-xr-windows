@@ -463,7 +463,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     /// Holding the grab keys (Control and Option on a Mac), moving the mouse moves the Space and scrolling resizes it.
     /// </summary>
     public bool GrabKeys = true;
-    /// <summary>"Use only the glasses (turn off this PC's screen)": the PC's built-in screen is off while the Space is
+    /// <summary>"Use only the glasses (turn off this PC's screen)": the PC's own screens are off while the Space is
     /// drawn, and back as it was afterwards (PcScreenOff).</summary>
     public bool GlassesOnlyPcOff = false;
     /// <summary>"Let my phone stream this PC" (Windows): this PC's own host, and the phone link the PC helper was.</summary>

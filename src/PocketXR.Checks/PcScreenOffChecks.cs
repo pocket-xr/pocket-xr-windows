@@ -64,9 +64,9 @@ public static class PcScreenOffChecks
     private static void Records()
     {
         var (paths, modes) = Sample();
-        var r = new PcScreenOff.Record(paths, 3, modes, 6, 0x1234_5678_9ABC, 7, "2026-12-08 10:00:00");
+        var r = new PcScreenOff.Record(paths, 3, modes, 6, new[] { (0x1234_5678_9ABCL, 7u), (5L, 8u) }, "2026-12-08 10:00:00");
         PcScreenOff.Record? back = PcScreenOff.Parse(PcScreenOff.Format(r));
-        Check.That(back != null && back.PathCount == 3 && back.ModeCount == 6 && back.PanelAdapter == r.PanelAdapter && back.PanelTarget == 7
+        Check.That(back != null && back.PathCount == 3 && back.ModeCount == 6 && back.Panels.Count == 2 && back.Panels[0] == r.Panels[0] && back.Panels[1] == r.Panels[1]
             && back.Paths.AsSpan().SequenceEqual(paths) && back.Modes.AsSpan().SequenceEqual(modes) && back.When == r.When, "the record reads back as written");
         Check.That(PcScreenOff.Parse(PcScreenOff.Format(r).Replace("\n", "\r\n")) != null, "the record reads with Windows line ends");
         Check.That(PcScreenOff.Parse("") == null, "an empty file is no record");
@@ -84,7 +84,7 @@ public static class PcScreenOffChecks
 
         var (paths, modes) = Sample();
         // Path 0 the PC's screen at 0,0 (main), path 1 the glasses at -1920,0, path 2 a floating screen at 2560,0.
-        var without = PcScreenOff.Without(paths, 3, modes, 6, drop: 0, mainAt: 2);
+        var without = PcScreenOff.Without(paths, 3, modes, 6, drop: new[] { 0 }, mainAt: 2);
         Check.That(without != null, "two displays left: allowed");
         if (without is not var (p, pc, m, mc)) return;
         Check.That(pc == 2 && mc == 4, "the PC's screen's path and its two modes taken out");
@@ -95,10 +95,23 @@ public static class PcScreenOffChecks
         Check.That(X(m, s1) == 0 && Y(m, s1) == 0, "the chosen floating screen is at 0,0: Windows' main display");
         Check.That(X(m, s0) == -1920 - 2560 && Y(m, s0) == 0, "the glasses' display moved with it, the same distance apart");
 
-        var noMain = PcScreenOff.Without(paths, 3, modes, 6, drop: 0, mainAt: -1);
+        var noMain = PcScreenOff.Without(paths, 3, modes, 6, drop: new[] { 0 }, mainAt: -1);
         Check.That(noMain is var (_, _, nm, nmc) && nmc == 4 && FirstSourceAtOrigin(nm, nmc), "no main given: a display left is put at 0,0");
-        Check.That(PcScreenOff.Without(paths, 1, modes, 2, drop: 0, mainAt: -1) == null, "the PC's screen the only one on: never turned off");
-        Check.That(PcScreenOff.Without(paths, 3, modes, 6, drop: 5, mainAt: -1) == null, "no such path: nothing");
+        Check.That(PcScreenOff.Without(paths, 1, modes, 2, drop: new[] { 0 }, mainAt: -1) == null, "the PC's screen the only one on: never turned off");
+        Check.That(PcScreenOff.Without(paths, 3, modes, 6, drop: new[] { 5 }, mainAt: -1) == null, "no such path: nothing");
+        Check.That(PcScreenOff.Without(paths, 3, modes, 6, drop: Array.Empty<int>(), mainAt: -1) == null, "nothing to drop: nothing");
+        Check.That(PcScreenOff.Without(paths, 3, modes, 6, drop: new[] { 0, 1, 2 }, mainAt: -1) == null, "every display: never");
+        // A laptop's screen and a monitor both off (here the glasses' path stands in for the monitor's): one left, at 0,0.
+        var two = PcScreenOff.Without(paths, 3, modes, 6, drop: new[] { 0, 1 }, mainAt: 2);
+        Check.That(two is var (tp, tpc, tm, tmc) && tpc == 1 && tmc == 2 && BitConverter.ToUInt32(tp, 28) == 102 && FirstSourceAtOrigin(tm, tmc),
+            "two screens dropped together: the floating screen is left, as the main display");
+
+        // Which displays are the PC's own. Pierre's laptop, 30 Dec 2026: a Philips monitor on HDMI (5) or DisplayPort (10).
+        Check.That(PcScreenOff.IsPcScreen(5, true, false, false) && PcScreenOff.IsPcScreen(10, true, false, false), "a monitor is the PC's own screen");
+        Check.That(PcScreenOff.IsPcScreen(11, true, false, false) && PcScreenOff.IsPcScreen(0x80000000, false, false, false), "a built-in screen is, named or not");
+        Check.That(!PcScreenOff.IsPcScreen(10, true, true, false), "the glasses never are");
+        Check.That(!PcScreenOff.IsPcScreen(0xFFFFFFFF, true, false, true) && !PcScreenOff.IsPcScreen(17, true, false, false), "a virtual display never is");
+        Check.That(!PcScreenOff.IsPcScreen(10, false, false, false), "an unknown display is left on: it could be the glasses");
     }
 
     private static void Guard()

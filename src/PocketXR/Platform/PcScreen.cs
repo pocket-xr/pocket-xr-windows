@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -7,10 +8,10 @@ using PocketXR.Core;
 namespace PocketXR.Platform;
 
 /// <summary>
-/// The PC's built-in screen switched off and on again through Windows' display configuration (SetDisplayConfig), for
+/// The PC's own screens (built in or a monitor) switched off and on again through Windows' display configuration (SetDisplayConfig), for
 /// "Use only the glasses" (Core.PcScreenOff decides when).
 ///
-/// Off: Windows' active paths without the built-in screen's, applied but not saved in Windows' own memory of display
+/// Off: Windows' active paths without the PC's screens', applied but not saved in Windows' own memory of display
 /// setups, so whatever happens to Pocket XR, Windows' remembered setup is unchanged: unplugging the glasses, or the
 /// floating screens going when Pocket XR stops or crashes (the driver's watchdog), makes Windows apply that again.
 ///
@@ -27,53 +28,65 @@ public static class PcScreen
     /// <summary>The record kept while the PC's screen is off.</summary>
     public static string RecordFile => Path.Combine(Log.Shared.Folder, "pc-screen-off.txt");
 
-    /// <summary>Pocket XR has the built-in screen off now (MoveDisplays then saves nothing in Windows' memory).</summary>
+    /// <summary>Pocket XR has the PC's screens off now (MoveDisplays then saves nothing in Windows' memory).</summary>
     public static bool HeldOff { get; private set; }
 
-    /// <summary>Whether a built-in screen is on now (one of Windows' active paths goes to it).</summary>
-    public static bool BuiltInActive() => Query() is var (paths, count, _, _) && BuiltInPath(paths, count) >= 0;
+    /// <summary>Whether a screen of the PC's own is on now (one of Windows' active paths goes to it).</summary>
+    public static bool AnyActive() => Query() is var (paths, count, _, _) && PcScreenPaths(paths, count).Count > 0;
+
+    /// <summary>Whether every screen in [record] is on now.</summary>
+    private static bool AllActive(PcScreenOff.Record record)
+    {
+        if (Query() is not var (paths, count, _, _)) return false;
+        var on = new HashSet<(long, uint)>();
+        for (int i = 0; i < count; i++) on.Add(Target(paths, i));
+        foreach ((long Adapter, uint Target) panel in record.Panels) if (!on.Contains(panel)) return false;
+        return true;
+    }
 
     /// <summary>
-    /// Turns the built-in screen off, the display Windows calls [mainGdi] made main if the built-in screen was. True
-    /// when Windows took it. Refused (and nothing changed) when the built-in screen is the only one on.
+    /// Turns the PC's screens off, the display Windows calls [mainGdi] made main. True when Windows took it, with how
+    /// many went off in [count]. Refused (and nothing changed) when no other display is on.
     /// </summary>
-    public static bool TurnOff(string? mainGdi, out string why)
+    public static bool TurnOff(string? mainGdi, out int count, out string why)
     {
+        count = 0;
         if (Query() is not var (paths, pathCount, modes, modeCount))
         {
             why = "the display configuration could not be read";
             return false;
         }
-        int panel = BuiltInPath(paths, pathCount);
-        if (panel < 0)
+        List<int> panels = PcScreenPaths(paths, pathCount);
+        if (panels.Count == 0)
         {
-            why = "no built-in screen is on";
+            why = "no screen of this PC's own is on";
             return false;
         }
-        // The built-in screen showing a copy of another display (Windows' Duplicate): its path and the other's share one
+        // A screen of the PC's showing a copy of another display (Windows' Duplicate): its path and the other's share one
         // source, so turning it off took a floating screen with it (dann1551, 9 Dec 2026), and Pocket XR made that
         // again, over and over. Not turned off until Windows extends the desktop again.
-        string panelSource = SourceName(paths, panel);
-        for (int i = 0; i < pathCount; i++)
+        foreach (int panel in panels)
         {
-            if (i == panel || panelSource.Length == 0) continue;
-            if (string.Equals(SourceName(paths, i), panelSource, StringComparison.OrdinalIgnoreCase))
+            string panelSource = SourceName(paths, panel);
+            for (int i = 0; i < pathCount; i++)
             {
-                why = $"the built-in screen is a copy of another display ({panelSource}, Windows is duplicating)";
-                return false;
+                if (panels.Contains(i) || panelSource.Length == 0) continue;
+                if (string.Equals(SourceName(paths, i), panelSource, StringComparison.OrdinalIgnoreCase))
+                {
+                    why = $"this PC's screen is a copy of another display ({panelSource}, Windows is duplicating)";
+                    return false;
+                }
             }
         }
         int main = -1;
         for (int i = 0; i < pathCount && mainGdi != null; i++)
             if (string.Equals(SourceName(paths, i), mainGdi, StringComparison.OrdinalIgnoreCase)) main = i;
-        if (PcScreenOff.Without(paths, pathCount, modes, modeCount, panel, main) is not var (p, pc, m, mc))
+        if (PcScreenOff.Without(paths, pathCount, modes, modeCount, panels, main) is not var (p, pc, m, mc))
         {
-            why = "the built-in screen is the only one on";
+            why = "no other display is on";
             return false;
         }
-        long adapter = BitConverter.ToInt64(paths, panel * PathSize + 20);
-        uint target = BitConverter.ToUInt32(paths, panel * PathSize + 28);
-        var record = new PcScreenOff.Record(Copy(paths, pathCount * PathSize), pathCount, Copy(modes, modeCount * ModeSize), modeCount, adapter, target,
+        var record = new PcScreenOff.Record(Copy(paths, pathCount * PathSize), pathCount, Copy(modes, modeCount * ModeSize), modeCount, panels.ConvertAll(i => Target(paths, i)),
             DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
         try
         {
@@ -95,13 +108,14 @@ public static class PcScreen
             why = $"Windows refused: error {r}";
             return false;
         }
+        count = panels.Count;
         why = "";
         return true;
     }
 
     /// <summary>
-    /// Puts the displays back as the record has them. Tried in turn, stopping at the first that leaves the built-in
-    /// screen on: the record exactly; Windows' own remembered setup for the displays there now; Windows' Extend (every
+    /// Puts the displays back as the record has them. Tried in turn, stopping at the first that leaves the PC's
+    /// screens on: the record exactly; Windows' own remembered setup for the displays there now; Windows' Extend (every
     /// display on). [after]: says what was done, for the log. The record is then forgotten.
     /// </summary>
     public static bool Restore(out string after)
@@ -109,25 +123,25 @@ public static class PcScreen
         HeldOff = false;
         PcScreenOff.Record? record = Read();
         Forget();
-        if (BuiltInActive())
+        if (record != null ? AllActive(record) : AnyActive())
         {
-            after = "the built-in screen is on already";
+            after = "on already";
             return true;
         }
         if (record != null && SetDisplayConfig(record.PathCount, record.Paths, record.ModeCount, record.Modes,
-                SdcApply | SdcUseSuppliedDisplayConfig | SdcAllowChanges) == 0 && BuiltInActive())
+                SdcApply | SdcUseSuppliedDisplayConfig | SdcAllowChanges) == 0 && AllActive(record))
         {
             after = "put back exactly as it was";
             return true;
         }
-        if (SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero, SdcApply | SdcUseDatabaseCurrent) == 0 && BuiltInActive())
+        if (SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero, SdcApply | SdcUseDatabaseCurrent) == 0 && AnyActive())
         {
             after = "put back as Windows remembers it for these displays";
             return true;
         }
         int r = SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero, SdcApply | SdcTopologyExtend);
-        bool on = BuiltInActive();
-        after = on ? "the desktop extended across every display (Windows' Extend)" : $"not put back (Extend: {(r == 0 ? "done, but the built-in screen is still off" : $"error {r}")})";
+        bool on = AnyActive();
+        after = on ? "the desktop extended across every display (Windows' Extend)" : $"not put back (Extend: {(r == 0 ? "done, but no screen of this PC is on" : $"error {r}")})";
         return on;
     }
 
@@ -190,13 +204,20 @@ public static class PcScreen
         return c;
     }
 
-    /// <summary>The first active path whose target is a built-in screen (its output technology says so), or -1.</summary>
-    private static int BuiltInPath(byte[] paths, uint count)
+    /// <summary>The active paths that go to the PC's own screens (Displays.IsPcScreenTarget).</summary>
+    private static List<int> PcScreenPaths(byte[] paths, uint count)
     {
+        var found = new List<int>();
         for (int i = 0; i < count; i++)
-            if (PcScreenOff.IsBuiltIn(BitConverter.ToUInt32(paths, i * PathSize + 36))) return i;
-        return -1;
+        {
+            (long adapter, uint id) = Target(paths, i);
+            if (Displays.IsPcScreenTarget(adapter, id, BitConverter.ToUInt32(paths, i * PathSize + 36))) found.Add(i);
+        }
+        return found;
     }
+
+    private static (long Adapter, uint Id) Target(byte[] paths, int i) =>
+        (BitConverter.ToInt64(paths, i * PathSize + 20), BitConverter.ToUInt32(paths, i * PathSize + 28));
 
     private static string SourceName(byte[] paths, int i)
     {
