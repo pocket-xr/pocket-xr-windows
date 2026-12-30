@@ -81,19 +81,20 @@ public static partial class GlowColorExt
     public static string Title(this GlowColor value) => LookText.Capitalised(value.RawValue());
 }
 
-public static partial class EdgeFadeExt
+public static class EdgeFadeLook
 {
     /// <summary>
-    /// Fade widths in pixels of a 1920 wide eye: the outer side, the inner side (toward the nose in 3D), top and bottom.
+    /// Fade widths in pixels of a 1920 wide eye at [amount] (EdgeFade): the outer side, the inner side (toward the nose
+    /// in 3D), top and bottom. From a 4 pixel soft edge to 192, by the square, so the low end of the slider is fine: 40%
+    /// is a third of the old Soft, the least there was, which a tester found too much (Pierre Zammit, 30 Dec 2026; on the
+    /// Steam Deck they asked for the same). 70% is as wide as Soft was (96) and 100% as Wide (192).
     /// </summary>
-    public static (double Outer, double Inner, double Vertical) Widths(this EdgeFade value) => value switch
+    public static (double Outer, double Inner, double Vertical) Widths(double amount)
     {
-        EdgeFade.Off => (0, 0, 0),
-        EdgeFade.Soft => (96, 48, 48),
-        _ => (192, 96, 96),
-    };
-
-    public static string Title(this EdgeFade value) => LookText.Capitalised(value.RawValue());
+        if (!(amount > 0)) return (0, 0, 0);
+        double a = Math.Min(amount, 1), outer = 4 + 188 * a * a;
+        return (outer, outer / 2, outer / 2);
+    }
 }
 
 public static partial class TrackingModeExt

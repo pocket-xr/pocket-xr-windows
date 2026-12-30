@@ -10,7 +10,8 @@ rules, no account and no paid tier.
 > screens in the glasses, held still by head tracking, in 3D. On 18 November 2026 a tester reported the XREAL 1S working on
 > Windows 11 for hours, in normal and Steady mode. On 23 November 2026 a tester's XREAL XBX A01+ streamed head tracking
 > on Windows (USB HID, after its control chip is woken; "your view moves"), and by 0.4.9 his report described the
-> floating screens' shape in the glasses (portrait screens, fixed in 0.4.10). The XBX A01 is untested. In December
+> floating screens' shape in the glasses (portrait screens, fixed in 0.4.10); with 0.4.36 the glasses' buttons and
+> turning off a PC's monitors work there too. The XBX A01 is untested. In December
 > 2026 a tester's **XREAL Air** was found over USB but its display, which Windows names "Air", was not taken as the
 > glasses ([#31](https://github.com/pocket-xr/pocket-xr-windows/issues/31), 0.4.16); 0.4.17 takes it, not yet tried
 > with an Air. dann1551 has used an **XREAL One Pro** on a GPD Pocket 4 since December 2026, and his reports led to
@@ -36,10 +37,10 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   stacked, theater), size, distance and curve, 3D and Steady mode (with its size and the gap between screens).
   Steady mode is remembered: if it was on, it comes back on when the glasses connect.
 - **Settings**: a live picture of your Space, eye distance, brightness, the glow around the screen you look at, edge
-  fade, tracking (Body Anchor or Smooth Follow), head scroll, the tracking readings, a Glasses report, settings saved
+  fade (a slider, 0 to 100%), tracking (Body Anchor or Smooth Follow), head scroll, the tracking readings, a Glasses report, settings saved
   to and restored from a file, open when you sign in, and a break reminder (a short note in the glasses after 20, 30,
   45 or 60 minutes of wearing them; off at first).
-- **Taps on the glasses** (Settings, Head tracking; off by default; untested with real taps): tap the frame twice to
+- **Taps on the glasses** (Settings, Head tracking; off by default; a tester's double taps recentre on Windows with an XBX A01+): tap the frame twice to
   recentre, three times for the next layout (the closest to the Steam Deck's "switch view": the layout is the one view
   change every model has, the same as Ctrl+Alt+L). Read from the glasses' own motion sensor, for every model whose head
   tracking Pocket XR reads, with the Steam Deck's detector and thresholds: a jolt of 0.8 g or more from the 30 ms
@@ -47,8 +48,8 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   Asked for by Pierre Zammit.
 - **The XBX's own buttons** (Settings, Head tracking, while an XREAL XBX A01 or A01+ is plugged in): Menu, + and - each
   recentre, make the picture brighter or dimmer, go to the next layout, or do nothing. At first Menu recentres and + and
-  - change the brightness. A press no longer counts as a tap on the glasses. As in Pocket XR for Steam Deck, where it was
-  tried; not yet tried on a PC. Asked for by Pierre Zammit.
+  - change the brightness. A press no longer counts as a tap on the glasses. As in Pocket XR for Steam Deck. A
+  tester uses it on a PC with an XBX A01+. Asked for by Pierre Zammit.
 - **Portrait screens** (Settings, Space): any floating screen turned on its side, 1080 x 1920, for code or long pages;
   Windows turns it, so apps lay out tall. Tried on a PC with Apollo's driver (turned and back, the capture's turn
   undone as for the Steam Deck's own panel); not yet in glasses or with Parsec's driver. Since 0.4.10 each screen is
@@ -65,12 +66,13 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   floating screens on the desktop, for the pointer. Below suits a laptop under the glasses' screens. Checked by sums;
   not yet with glasses.
 - **Only the glasses, with the PC's own screen off**: windows left on the glasses' own display, which the Space covers, are
-  moved to the main display about once a second, and the pointer is kept off it. Not yet with glasses.
+  moved to the main display about once a second, and the pointer is kept off it.
   **Use only the glasses** (Settings, Screens) turns off every screen of the PC's own, a monitor as well as a laptop's
-  built-in one. The monitor part is checked by sums, not yet with a monitor and glasses.
+  built-in one. Both work for a tester with an XBX A01+, on a laptop and on a PC with monitors.
 - **Recentre and height**: Recentre brings the screens to where you look, up and down as well as sideways, as on the Steam
   Deck. With **Recentre follows head tilt** off (Settings, Head tracking) it only turns them sideways, and a height you
-  gave them by hand is kept while you look within 25 degrees of them. Asked for by Pierre Zammit; not yet with glasses.
+  gave them by hand is kept while you look within 25 degrees of them. Asked for by Pierre Zammit, who
+  uses it with an XBX A01+.
 - **Drift** (Settings, Head tracking): Calibrate measures the glasses' drift while they lie still and remembers it for that
   model; Drift trim turns the screens up to 6 degrees a minute against what is left. From the Steam Deck app. Checked by
   sums; not yet with glasses. All three asked for by Pierre Zammit.
@@ -143,7 +145,7 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
 - PC screens and the host use Moonlight's stream core, `native/moonlight` (moonlight-common-c, GPL-3.0), built into
   `moonlight-pxr.dll` with Zig's C compiler by `native/moonlight/build.ps1`.
 
-What is new in each version: [docs/release-notes-0.4.36.md](docs/release-notes-0.4.35.md) and the notes beside it.
+What is new in each version: [docs/release-notes-0.4.37.md](docs/release-notes-0.4.35.md) and the notes beside it.
 
 ## Build
 

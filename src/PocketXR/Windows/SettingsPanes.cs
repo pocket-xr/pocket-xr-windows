@@ -402,7 +402,6 @@ public static class SettingsPanes
             swatches.Children.Add(new Swatch(b, Theme.C(colour.Color()), colour.Title(), () => store.S.GlowColor == colour,
                 () => store.Update(s => s.GlowColor = colour)) { Margin = new Thickness(swatches.Children.Count == 0 ? 0 : 2, 0, 0, 0) });
         }
-        EdgeFade[] fades = EdgeFadeExt.AllCases;
         yield return Kit.Card("Light",
             SettingsParts.SliderRow(b, "Brightness", () => store.S.Brightness, v => store.Update(s => s.Brightness = v),
                 SpaceSettings.BrightnessRange, 0.01, SettingsFormat.Percent),
@@ -412,9 +411,9 @@ public static class SettingsPanes
             Kit.Divider(),
             new SettingsRow("Glow colour", "The outline of the screen you are looking at.", swatches),
             Kit.Divider(),
-            new SettingsRow("Edge fade", "A fade to black at the edges of what you see, so screens do not end at a hard line.",
-                new Segmented(b, "Edge fade", fades.Select(f => f.Title()).ToList(), () => Array.IndexOf(fades, store.S.EdgeFade),
-                    i => store.Update(s => s.EdgeFade = fades[i]))));
+            SettingsParts.SliderRow(b, "Edge fade", () => store.S.EdgeFadeAmount, v => store.Update(s => s.EdgeFadeAmount = v),
+                EdgeFade.Range, 0.05, SettingsFormat.Glow),
+            Kit.Note("Fades to black at the edges of what you see, so screens do not end at a hard line. All the way left is off."));
     }
 
     // MARK: Head tracking
@@ -480,7 +479,7 @@ public static class SettingsPanes
             Row("+", () => store.S.ButtonPlus, (s, j) => s.ButtonPlus = j),
             Kit.Divider(),
             Row("-", () => store.S.ButtonMinus, (s, j) => s.ButtonMinus = j),
-            Kit.Note("Work while head tracking runs. Brighter and Dimmer change the picture's brightness, the same as Brightness under Picture, not the glasses' own. Tried on a Steam Deck, not yet on a PC."));
+            Kit.Note("Work while head tracking runs. Brighter and Dimmer change the picture's brightness, the same as Brightness under Picture, not the glasses' own."));
         b.Add(() => SettingsParts.Show(state.Glasses is Glasses g && g.Family == GlassesFamily.Air && AirImuProtocol.IsXbx(g.Product), card));
         return card;
     }
@@ -626,7 +625,7 @@ public static class SettingsPanes
                     i => store.Update(s => s.BreakMinutes = breakChoices[i]))));
 
         yield return Kit.Card("Experimental",
-            SettingsParts.ToggleRow(b, "Head tracking for XREAL Air, XBX A01 and VITURE (USB HID)", "Untested on a PC.",
+            SettingsParts.ToggleRow(b, "Head tracking for XREAL Air, XBX A01 and VITURE (USB HID)", "Used by testers with the XBX A01+ and the Air 2. Not yet known to work with the others.",
                 () => store.S.HidTracking, v => store.Update(s => s.HidTracking = v)),
             Kit.Divider(),
             SettingsParts.ToggleRow(b, "Use the glasses' buttons",
@@ -636,7 +635,7 @@ public static class SettingsPanes
                 () => state.GlassesButtons, actions.SetGlassesButtons,
                 () => state.Glasses is Glasses g && g.HidImu && !g.NetworkImu && store.S.HidTracking));
 
-        // Which glasses do what on a PC, said exactly: only the Aura has been used on one, and only its head tracking.
+        // Which glasses do what on a PC, said exactly: Mike has the Aura, the rest is from testers' words and logs.
         yield return Kit.Card("Which glasses work",
             new SettingsRow("XREAL Aura", "Tried on a Steam Deck running Windows: floating screens, 3D and head tracking.",
                 Kit.Chip("Works", lit: true)),
@@ -644,10 +643,10 @@ public static class SettingsPanes
             new SettingsRow("XREAL One, One Pro, One Pro+, 1S", "The same head tracking as the Aura. A tester uses the 1S on Windows 11, in Steady mode too; the others are not tried on a PC yet.",
                 Kit.Chip("1S works")),
             Kit.Divider(),
-            new SettingsRow("XREAL XBX A01+", "Head tracking with the experimental switch above: a tester's streams on Windows. Its floating screens in the glasses are not seen working yet.",
-                Kit.Chip("Tracking works")),
+            new SettingsRow("XREAL XBX A01+", "A tester uses it on Windows, with the experimental switch above on: floating screens, head tracking, taps and the glasses' own buttons.",
+                Kit.Chip("Works", lit: true)),
             Kit.Divider(),
-            new SettingsRow("XREAL Air family, XBX A01 and VITURE", "Head tracking with the experimental switch above. Untested on a PC.",
+            new SettingsRow("XREAL Air family, XBX A01 and VITURE", "Head tracking with the experimental switch above. A tester got the Air 2 working; the others are not known to work on a PC yet.",
                 Kit.Chip("Experimental")),
             Kit.Divider(),
             new SettingsRow("VITURE Luma Ultra", "Screens shown without head tracking: these glasses give a PC no motion stream Pocket XR can read.",

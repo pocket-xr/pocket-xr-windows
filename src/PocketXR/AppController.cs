@@ -714,7 +714,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         if (!g.NetworkImu && !useHid)
         {
             Log.P(g.HidImu
-                ? $"head tracking: {g.Name} uses USB HID, which is an untested switch in Settings; the screens are shown flat"
+                ? $"head tracking: {g.Name} uses USB HID, which is an experimental switch in Settings; the screens are shown flat"
                 : $"head tracking: none on a PC for {g.Name}; the screens are shown flat");
             return;
         }
@@ -815,7 +815,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     private void SetTaps(bool on)
     {
         taps = on ? new GlassesTaps(n => ui.BeginInvoke(() => Tapped(n)), line => Log.P(line), Store.S.TapSensitivity) : null;
-        Log.P($"taps on the glasses: {(on ? $"on, sensitivity {Store.S.TapSensitivity}% (untested with real taps on Windows)" : "off")}");
+        Log.P($"taps on the glasses: {(on ? $"on, sensitivity {Store.S.TapSensitivity}%" : "off")}");
     }
 
     /// <summary>Two taps recentre; three go to the next layout (the closest to the Steam Deck's "switch view": the
@@ -1293,7 +1293,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         var o = new Render.RenderOptions
         {
             FovYDeg = fov, Ipd = s.IpdMm / 1000, Brightness = s.Brightness, Glow = s.Glow, GlowColor = s.GlowColor.Color(),
-            EdgeFade = State.Steady ? EdgeFade.Off : s.EdgeFade, Mono = State.Steady, Focused = pointerScreen,
+            EdgeFadeAmount = State.Steady ? 0 : s.EdgeFadeAmount, Mono = State.Steady, Focused = pointerScreen,
             WindowDepth = s.WindowDepth ? s.WindowDepthAmount : 0,
         };
         lock (frameGate)

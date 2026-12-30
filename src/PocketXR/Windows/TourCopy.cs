@@ -82,6 +82,7 @@ public static class TourCopy
     {
         TourSupport.Tested => "Tried on a Steam Deck running Windows: floating screens, 3D and head tracking.",
         TourSupport.SameTrackingUntested => $"{name}: uses the same head tracking as the Aura. A tester uses the XREAL 1S on Windows 11; the rest of the One series is not tried on a PC yet.",
+        TourSupport.TesterUses => $"{name}: a tester uses them on Windows. Head tracking is an experimental switch in Settings.",
         TourSupport.ExperimentalTracking => $"{name}: not tried on a PC yet. Head tracking is an experimental switch in Settings.",
         _ => $"{name}: not tried on a PC yet. No head tracking.",
     };

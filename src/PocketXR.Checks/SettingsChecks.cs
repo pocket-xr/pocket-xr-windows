@@ -33,5 +33,19 @@ public static class SettingsChecks
         Check.That(new SpaceSettings { SteadyGapDeg = -2 }.Clamped.SteadyGapDeg == 0, "steady gap held at 0 or more");
         Check.That(new SpaceSettings { SteadyGapDeg = 9 }.Clamped.SteadyGapDeg == 3, "steady gap held at 3 degrees or less");
         Check.That(steady != new SpaceSettings(), "steady gap and steady on count in equality");
+
+        // Edge fade, a slider since 0.4.37: the old words still read, an older version still reads ours.
+        SpaceSettings? Fade(string json) => SpaceSettings.TryDecode(Encoding.UTF8.GetBytes(json));
+        Check.That(Fade("{\"edgeFade\": \"off\"}")?.EdgeFadeAmount == 0 && Fade("{\"edgeFade\": \"soft\"}")?.EdgeFadeAmount == 0.7
+            && Fade("{\"edgeFade\": \"wide\"}")?.EdgeFadeAmount == 1 && s?.EdgeFadeAmount == 0.7, "edge fade: the old words, and none, become amounts");
+        Check.That(Fade("{\"edgeFade\": \"soft\", \"edgeFadeAmount\": 0.25}")?.EdgeFadeAmount == 0.25, "edge fade: the amount wins over the word");
+        var faint = new SpaceSettings { EdgeFadeAmount = 0.15 };
+        Check.That(SpaceSettings.TryDecode(faint.Encode())?.EdgeFadeAmount == 0.15 && faint != new SpaceSettings(), "edge fade: kept in a round trip, and counts in equality");
+        Check.That(Encoding.UTF8.GetString(faint.Encode()).Contains("\"soft\""), "edge fade: the nearest word is saved too");
+        Check.That(new SpaceSettings { EdgeFadeAmount = 3 }.Clamped.EdgeFadeAmount == 1 && new SpaceSettings { EdgeFadeAmount = -1 }.Clamped.EdgeFadeAmount == 0, "edge fade: held to 0 to 1");
+        Check.That(EdgeFadeLook.Widths(0) == (0, 0, 0) && EdgeFadeLook.Widths(1) == (192, 96, 96), "edge fade: off, and as wide as Wide was");
+        var old70 = EdgeFadeLook.Widths(0.7);
+        Check.That(System.Math.Abs(old70.Outer - 96) < 0.5 && System.Math.Abs(old70.Inner - 48) < 0.5 && System.Math.Abs(old70.Vertical - 48) < 0.5, "edge fade: 70% looks as Soft did");
+        Check.That(EdgeFadeLook.Widths(0.05).Outer is > 4 and < 5 && EdgeFadeLook.Widths(0.4).Outer < 96 / 2.0, "edge fade: the low end is thin and fine");
     }
 }

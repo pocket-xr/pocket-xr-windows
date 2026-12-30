@@ -60,6 +60,7 @@ public static class TourChecks
         Check.That(Tour.Support(GlassesFamily.Air) == TourSupport.ExperimentalTracking && Tour.Support(GlassesFamily.Viture) == TourSupport.ExperimentalTracking,
                    "the Air family and VITURE: experimental head tracking");
         Check.That(Tour.Support(GlassesFamily.Other) == TourSupport.ScreensOnly, "other glasses: screens only");
+        Check.That(Tour.Support(new Glasses("XBX", GlassesFamily.Air, 0x3318, 0x0442)) == TourSupport.TesterUses && Tour.Support(new Glasses("Air 2", GlassesFamily.Air, 0x3318, 0x0428)) == TourSupport.ExperimentalTracking, "the XBX A01+: a tester uses it");
         GlassesFamily[] tested = new[] { GlassesFamily.Aura, GlassesFamily.One, GlassesFamily.Air, GlassesFamily.Viture, GlassesFamily.Other }
             .Where(f => Tour.Support(f) == TourSupport.Tested).ToArray();
         Check.That(tested.SequenceEqual(new[] { GlassesFamily.Aura }), "nothing but the Aura is called tested");

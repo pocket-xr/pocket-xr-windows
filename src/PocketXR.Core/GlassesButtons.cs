@@ -52,7 +52,7 @@ public static class ButtonJobExt
 /// for Steam Deck 0.7.21 and 0.7.22 (hidimu.py), whose values come from Pierre Zammit's XBX A01+ logs: buttons 1
 /// (Menu), 2 (+) and 3 (-), each press three reports within milliseconds, actions 16, 17 and 1 in that order (127
 /// presses of 127). So action 16 starts a press; any other action counts as one only when that button has been quiet
-/// for 0.3 s, in case other glasses send different ones. Not tried on Windows. Used from one thread.
+/// for 0.3 s, in case other glasses send different ones. On Windows their Menu, + and - did their jobs with 0.4.36 (30 Dec 2026). Used from one thread.
 /// </summary>
 public sealed class GlassesButtons
 {

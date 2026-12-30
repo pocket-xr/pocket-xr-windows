@@ -80,6 +80,8 @@ public enum TourSupport
     Tested,
     /// <summary>The One family: the same head tracking as the Aura, not tried on a Mac.</summary>
     SameTrackingUntested,
+    /// <summary>The XBX A01+: a tester uses it on Windows, with the experimental head tracking switch on.</summary>
+    TesterUses,
     /// <summary>The Air family and VITURE: screens show; head tracking is an experimental switch, untested on a Mac.</summary>
     ExperimentalTracking,
     /// <summary>Anything else: screens, without head tracking.</summary>
@@ -152,9 +154,12 @@ public static class Tour
         }
     }
 
-    /// <summary>As by family, but for the Luma Ultra, which has no head tracking on a PC (Glasses.IsLumaUltra).</summary>
+    /// <summary>As by family, but for the Luma Ultra, which has no head tracking on a PC (Glasses.IsLumaUltra), and the
+    /// XBX A01+, which a tester uses on Windows.</summary>
     public static TourSupport? Support(Glasses? glasses) =>
-        glasses?.IsLumaUltra == true ? TourSupport.ScreensOnly : Support(glasses?.Family);
+        glasses?.IsLumaUltra == true ? TourSupport.ScreensOnly
+        : glasses is Glasses g && g.Family == GlassesFamily.Air && g.Product == AirImuProtocol.XbxA01Plus ? TourSupport.TesterUses
+        : Support(glasses?.Family);
 
     // ---- the pictures' beats ----
 

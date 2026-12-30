@@ -23,7 +23,7 @@ namespace PocketXR.Core;
 ///
 /// Tap sensitivity, 25% to 300% (100 the values above): above 100 softer, less sudden jolts count (the jolt and jump a
 /// tap needs are divided by it), below 100 only firmer ones. On the Deck Pierre found 25% just enough that pressing the
-/// glasses' buttons doesn't count. Untested with real taps on Windows.
+/// glasses' buttons doesn't count. On Windows their double taps recentre (0.4.33, 30 Dec 2026).
 ///
 /// A press of the glasses' own buttons jolts the frame like a tap, so a run with a button report within ButtonGuardS of
 /// it does nothing (the Deck's 0.7.22). Only the XBX reports its buttons.

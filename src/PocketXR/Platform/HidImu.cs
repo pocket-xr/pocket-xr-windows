@@ -110,7 +110,7 @@ public sealed class HidImuReader
 
     private void Run()
     {
-        Log.P($"hid imu: looking for {glasses.Name}'s motion stream over USB HID (untested on a PC)");
+        Log.P($"hid imu: looking for {glasses.Name}'s motion stream over USB HID");
         while (!stopped)
         {
             List<Candidate> found = Candidates();

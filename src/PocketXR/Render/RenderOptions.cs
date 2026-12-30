@@ -17,7 +17,8 @@ public sealed record RenderOptions
     public LookColor GlowColor { get; init; } = Look.Accent;
     /// <summary>Which screen is focused (the one the pointer is on), null for none.</summary>
     public int? Focused { get; init; }
-    public EdgeFade EdgeFade { get; init; } = EdgeFade.Soft;
+    /// <summary>The fade to black at the edges, 0 off to 1 (EdgeFade).</summary>
+    public double EdgeFadeAmount { get; init; } = EdgeFade.Default;
     /// <summary>
     /// One picture across the whole display even when it is 3840x1080: Steady mode, where the glasses show that
     /// picture as one wide flat canvas (Ultrawide), not as a left and a right eye.
