@@ -354,7 +354,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public List<SpacePreset> Presets = new();
     /// <summary>
     /// Where the whole Space has been moved to by hand, degrees from where Recentre put it (left and up positive).
-    /// Recentre brings it back to 0.
+    /// Recentre brings it back to 0, but keeps a height chosen by hand while the head is near it (RecentreHeight).
     /// </summary>
     public double OffsetYawDeg = 0.0;
     public double OffsetPitchDeg = 0.0;
@@ -404,6 +404,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public bool StillLock = true;
     /// <summary>The glasses' display delay the pose is predicted across, milliseconds.</summary>
     public double DisplayDelayMs = 8.0;
+    /// <summary>The drift trim, degrees a minute the screens turn left (negative: right); HeadFusion.SetTrim.</summary>
+    public double DriftTrimDegMin = 0.0;
     /// <summary>Turning the head slides the row of screens (Smooth Follow and Steady mode).</summary>
     public bool HeadScroll = false;
     /// <summary>Taps on the glasses (GlassesTaps): two recentre, three go to the next layout. Untested with real taps.</summary>
@@ -488,6 +490,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public static readonly (double LowerBound, double UpperBound) IpdRange = (54.0, 74.0);
     public static readonly (double LowerBound, double UpperBound) BrightnessRange = (0.3, 1.0);
     public static readonly (double LowerBound, double UpperBound) DelayRange = (0.0, 40.0);
+    public static readonly (double LowerBound, double UpperBound) DriftTrimRange = (-6.0, 6.0);
     public static readonly (double LowerBound, double UpperBound) OffsetYawRange = (-90.0, 90.0);
     public const int MaxPinnedApps = 10;
     public static readonly (double LowerBound, double UpperBound) SteadyZoomRange = (0.4, 1.6);
@@ -527,6 +530,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             s.Glow = Held(s.Glow, (0, 1));
             s.Brightness = Held(s.Brightness, BrightnessRange);
             s.DisplayDelayMs = Held(s.DisplayDelayMs, DelayRange);
+            s.DriftTrimDegMin = Held(s.DriftTrimDegMin, DriftTrimRange);
             s.OffsetYawDeg = Held(s.OffsetYawDeg, OffsetYawRange);
             s.OffsetPitchDeg = Held(s.OffsetPitchDeg, OffsetPitchRange);
             s.ScreenYawDeg = s.ScreenYawDeg.Take(ScreensRange.UpperBound).Select(v => Held(v, OffsetYawRange)).ToList();
@@ -664,6 +668,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         DrawSmoothing = other.DrawSmoothing;
         StillLock = other.StillLock;
         DisplayDelayMs = other.DisplayDelayMs;
+        DriftTrimDegMin = other.DriftTrimDegMin;
         HeadScroll = other.HeadScroll;
         Taps = other.Taps;
         TapSensitivity = other.TapSensitivity;
@@ -709,7 +714,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             && EdgeFade == other.EdgeFade && Brightness == other.Brightness && HeadTracking == other.HeadTracking
             && TrackingMode == other.TrackingMode && RecentreFollowsTilt == other.RecentreFollowsTilt
             && DrawSmoothing == other.DrawSmoothing && StillLock == other.StillLock
-            && DisplayDelayMs == other.DisplayDelayMs && HeadScroll == other.HeadScroll && Taps == other.Taps && TapSensitivity == other.TapSensitivity && PortraitScreens == other.PortraitScreens && PcSide == other.PcSide && MainScreen == other.MainScreen
+            && DisplayDelayMs == other.DisplayDelayMs && DriftTrimDegMin == other.DriftTrimDegMin && HeadScroll == other.HeadScroll && Taps == other.Taps && TapSensitivity == other.TapSensitivity && PortraitScreens == other.PortraitScreens && PcSide == other.PcSide && MainScreen == other.MainScreen
             && PointerFollowsHead == other.PointerFollowsHead && SteadySixDof == other.SteadySixDof && SteadyOn == other.SteadyOn
             && HidTracking == other.HidTracking && Shortcuts == other.Shortcuts && LaunchAtLogin == other.LaunchAtLogin
             && TourSeen == other.TourSeen && PanelAtStart == other.PanelAtStart
@@ -785,6 +790,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             ("drawSmoothing", x => x.WriteBooleanValue(DrawSmoothing)),
             ("stillLock", x => x.WriteBooleanValue(StillLock)),
             ("displayDelayMs", x => x.WriteNumberValue(DisplayDelayMs)),
+            ("driftTrimDegMin", x => x.WriteNumberValue(DriftTrimDegMin)),
             ("headScroll", x => x.WriteBooleanValue(HeadScroll)),
             ("taps", x => x.WriteBooleanValue(Taps)),
             ("tapSensitivity", x => x.WriteNumberValue(TapSensitivity)),
@@ -874,6 +880,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         if (SpaceSettingsJson.Has(c, "drawSmoothing", out v)) s.DrawSmoothing = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "stillLock", out v)) s.StillLock = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "displayDelayMs", out v)) s.DisplayDelayMs = SpaceSettingsJson.Double(v);
+        if (SpaceSettingsJson.Has(c, "driftTrimDegMin", out v)) s.DriftTrimDegMin = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "headScroll", out v)) s.HeadScroll = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "taps", out v)) s.Taps = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "tapSensitivity", out v)) s.TapSensitivity = SpaceSettingsJson.Int(v);

@@ -397,7 +397,7 @@ public static class ControlPanel
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };
 
-        var lineUp = new SmallButton("Line up", actions.ResetScreenMoves)
+        var lineUp = new SmallButton("Line up", actions.LineUp)
         {
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8),
         };
@@ -449,7 +449,7 @@ public static class ControlPanel
             hint.Text = state.Panels.Count == 0 ? "Your floating screens will show here."
                 : state.Panels.Count == 1 ? "Drag to move. Scroll to resize."
                 : "Drag one screen, or beside them for all. Scroll to resize.";
-            lineUp.Visibility = !steady && store.S.ScreensMoved ? Visibility.Visible : Visibility.Collapsed;
+            lineUp.Visibility = !steady && (store.S.ScreensMoved || RecentreHeight.MovedUpOrDown(store.S)) ? Visibility.Visible : Visibility.Collapsed;
             // A flat picture has no nearer or further: in Steady mode only the size changes.
             nearer.IsEnabled = !steady;
             further.IsEnabled = !steady;

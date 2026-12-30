@@ -23,7 +23,7 @@ public static class SettingsPanes
     {
         SettingsPane.Space => Space(store, state, actions, b, show),
         SettingsPane.Picture => Picture(store, state, b),
-        SettingsPane.Tracking => Tracking(store, state, b),
+        SettingsPane.Tracking => Tracking(store, state, actions, b),
         SettingsPane.Glasses => GlassesCards(store, state, actions, b),
         SettingsPane.Hands => SettingsHands.Cards(store, state, actions, b),
         SettingsPane.Controls => SettingsController.Cards(store, state, actions, b),
@@ -217,7 +217,7 @@ public static class SettingsPanes
         SettingsParts.SliderRow(b, "Curve", () => store.S.Curve, v => store.Update(s => s.Curve = v),
             SpaceSettings.CurveRange, 0.05, SettingsFormat.Curve),
         Kit.Divider(),
-        new SettingsRow("Recentre", "Brings the screens in front of where you are looking now.",
+        new SettingsRow("Recentre", "Brings the screens in front of where you are looking now. A height you gave them by hand is kept while you look near them.",
             new PxButton("Recentre", Glyph.Recentre, ButtonKind.Primary, actions.Recentre)));
 
     /// <summary>The saved arrangements: use one, rename it, delete it, or save the Space as it is now.</summary>
@@ -419,7 +419,7 @@ public static class SettingsPanes
 
     // MARK: Head tracking
 
-    private static IEnumerable<FrameworkElement> Tracking(SettingsStore store, AppState state, Binder b)
+    private static IEnumerable<FrameworkElement> Tracking(SettingsStore store, AppState state, IAppActions actions, Binder b)
     {
         TrackingMode[] modes = TrackingModeExt.AllCases;
         var mode = new SettingsRow("Tracking mode", " ",
@@ -433,7 +433,7 @@ public static class SettingsPanes
             mode,
             Kit.Divider(),
             SettingsParts.ToggleRow(b, "Recentre follows head tilt",
-                "Recentre with your head more than 15 degrees up or down puts the screens where you look.",
+                "Recentre with your head more than 15 degrees up or down puts the screens where you look. A height you gave them by hand is kept while you look near them.",
                 () => store.S.RecentreFollowsTilt, v => store.Update(s => s.RecentreFollowsTilt = v)),
             Kit.Divider(),
             SettingsParts.ToggleRow(b, "Taps on the glasses",
@@ -452,6 +452,7 @@ public static class SettingsPanes
                 () => store.S.PointerFollowsHead, v => store.Update(s => s.PointerFollowsHead = v)));
 
         yield return TrackingNow(state, b);
+        yield return DriftCard(store, state, actions, b);
 
         yield return Kit.Card("Advanced",
             SettingsParts.ToggleRow(b, "Draw smoothing", "Evens out the head's movement from one frame to the next.",
@@ -463,6 +464,29 @@ public static class SettingsPanes
             SettingsParts.SliderRow(b, "Glasses display delay", () => store.S.DisplayDelayMs, v => store.Update(s => s.DisplayDelayMs = v),
                 SpaceSettings.DelayRange, 1, SettingsFormat.Milliseconds),
             Kit.Note("How far ahead Pocket XR works out where your head will be, to make up for the time the glasses take to show a frame."));
+    }
+
+    /// <summary>Against the screens creeping sideways: the hold-still calibration, and a trim for what is left.</summary>
+    private static FrameworkElement DriftCard(SettingsStore store, AppState state, IAppActions actions, Binder b)
+    {
+        const string how = "Press Calibrate, take the glasses off and lay them on a table, still, for about 15 seconds. " +
+            "Best once they have been plugged in for five minutes, as their drift changes while they warm up. It is remembered for these glasses.";
+        var button = new PxButton("Calibrate", null, ButtonKind.Glass, actions.CalibrateDrift);
+        var row = new SettingsRow("Calibrate the glasses", how, button);
+        UIElement line = Kit.Divider();
+        TextBlock note = Kit.Note("");
+        b.Add(() =>
+        {
+            button.IsEnabled = state.CanCalibrate && !state.Calibrating;
+            string? words = state.CalibrationNote ?? (state.Calibrated ? "A saved calibration is in use." : null);
+            SettingsParts.Show(words != null, line, note);
+            note.Text = words ?? "";
+        });
+        return Kit.Card("Drift", row, line, note, Kit.Divider(),
+            // Right positive, as it looks; the head's trim is left positive.
+            SettingsParts.SliderRow(b, "Drift trim", () => 0 - store.S.DriftTrimDegMin, v => store.Update(s => s.DriftTrimDegMin = 0 - v),
+                SpaceSettings.DriftTrimRange, 0.1, SettingsFormat.Trim),
+            Kit.Note("For screens that still creep slowly sideways: move it right if they creep left, left if they creep right. In degrees a minute, so give each change a few minutes."));
     }
 
     /// <summary>What the head tracking is doing now.</summary>

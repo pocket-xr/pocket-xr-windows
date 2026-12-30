@@ -60,6 +60,13 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
 - **This PC's screen** (Settings, Space: Left, Below, Right, Above): where your PC's own screen sits next to the
   floating screens on the desktop, for the pointer. Below suits a laptop under the glasses' screens. Checked by sums;
   not yet with glasses.
+- **Only the glasses, with the PC's own screen off**: windows left on the glasses' own display, which the Space covers, are
+  moved to the main display about once a second, and the pointer is kept off it. Not yet with glasses.
+- **Recentre and height**: screens you moved up or down by hand keep their height when you recentre, while you look within
+  25 degrees of them. Line up in the control panel puts them back level. Checked by sums; not yet with glasses.
+- **Drift** (Settings, Head tracking): Calibrate measures the glasses' drift while they lie still and remembers it for that
+  model; Drift trim turns the screens up to 6 degrees a minute against what is left. From the Steam Deck app. Checked by
+  sums; not yet with glasses. All three asked for by Pierre Zammit.
 - **Win+Shift+S on a floating screen**: Windows' still snipping overlay covered the glasses' display too, so the glasses
   showed a still picture; Pocket XR now hides that one part of it, and the Space stays live while you snip. Tried on a
   PC with two monitors (the hidden monitor live, the other still snipping); not yet with glasses.

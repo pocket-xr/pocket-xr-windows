@@ -28,7 +28,7 @@ public static class TrayMenu
     {
         Window? window = null;
         var binder = new Binder();
-        FrameworkElement content = Content(store, state, actions, binder, () => window?.Close());
+        FrameworkElement content = Content(store, state, actions, binder, () => window?.Close(), MostHeight(x, y));
         window = new Window
         {
             WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent,
@@ -56,6 +56,16 @@ public static class TrayMenu
         return window;
     }
 
+    /// <summary>The tallest the menu may be on the clicked monitor, in WPF units: its work area less the gaps Place leaves.</summary>
+    private static double MostHeight(int x, int y)
+    {
+        IntPtr monitor = MonitorFromPoint(new NativePoint { X = x, Y = y }, 2);
+        var info = new MonitorInfo { cbSize = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref info)) return double.PositiveInfinity;
+        double scale = GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1;
+        return WindowFit.MaxHeight(info.work.Top, info.work.Bottom, scale, margin: 16 / scale + 2, least: 160);
+    }
+
     /// <summary>Above and to the left of the click, inside that monitor's work area.</summary>
     private static void Place(Window window, int x, int y)
     {
@@ -70,7 +80,8 @@ public static class TrayMenu
         SetWindowPos(hwnd, IntPtr.Zero, left, top, 0, 0, 0x0001 | 0x0004 | 0x0010); // no size, no z-order, no activate
     }
 
-    public static FrameworkElement Content(SettingsStore store, AppState state, IAppActions actions, Binder binder, Action close)
+    public static FrameworkElement Content(SettingsStore store, AppState state, IAppActions actions, Binder binder, Action close,
+        double mostHeight = double.PositiveInfinity)
     {
         var list = new StackPanel { Width = Width - 14 };
         string Hint(string id) => store.S.Shortcuts ? Shortcut.Find(id).Keys : "";
@@ -134,6 +145,13 @@ public static class TrayMenu
                 }
                 body.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
                 head!.SetOpen(open);
+                // Near the bottom of a menu that scrolls, what has just opened would be out of sight. The name last, so
+                // it is never what scrolls away.
+                if (open) body.Dispatcher.BeginInvoke(() =>
+                {
+                    body.BringIntoView();
+                    head.BringIntoView();
+                }, System.Windows.Threading.DispatcherPriority.Loaded);
             }, group: true);
             binder.Add(() => head.SetValue(now()));
             groups.Add((head, body));
@@ -202,9 +220,16 @@ public static class TrayMenu
         Rule();
         Do("Quit and put the glasses back", actions.Quit);
 
+        // What does not fit on the screen scrolls: on a small or scaled screen the menu's end (Settings, Quit) ran off it
+        // with no way to get there (Pierre Zammit, 30 Dec 2026).
+        var scroll = new ScrollViewer
+        {
+            Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false,
+        };
         return new Border
         {
-            Child = list, Padding = new Thickness(6), Margin = new Thickness(1), Background = Theme.Card,
+            MaxHeight = mostHeight, Child = scroll, Padding = new Thickness(6), Margin = new Thickness(1), Background = Theme.Card,
             BorderBrush = Theme.RimFocus, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(Theme.CardRadius),
         };
     }
@@ -259,6 +284,8 @@ public static class TrayMenu
         UiRender.Png(Path.Combine(folder, "tray-menu-1.png"), Content(store, state, new NoActions(), new Binder(), () => { }));
         AppState none = Windows.Pictures.State(store, glasses: false, screens: 0);
         UiRender.Png(Path.Combine(folder, "tray-menu-2-no-glasses.png"), Content(store, none, new NoActions(), new Binder(), () => { }));
+        // A laptop's 1366 x 768 at 125%: it scrolls.
+        UiRender.Png(Path.Combine(folder, "tray-menu-3-short-screen.png"), Content(store, state, new NoActions(), new Binder(), () => { }, 560));
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -275,6 +302,8 @@ public static class TrayMenu
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromPoint(NativePoint p, uint flags);
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
     [DllImport("user32.dll")]
     private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("user32.dll")]
