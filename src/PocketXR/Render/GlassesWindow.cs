@@ -185,6 +185,7 @@ public sealed class GlassesWindow : IDisposable
             double hz = display?.RefreshHz is double r && r >= 20 ? r : 60;
             long idleWait = -(long)(1e7 / hz / 2); // 100 ns units, relative
             bool idle = false;
+            var pace = new DrawPace();
             FrameInput? shownLast = null;
             double shownAt = 0;
             int count = 0;
@@ -244,6 +245,7 @@ public sealed class GlassesWindow : IDisposable
                     {
                         Interlocked.Increment(ref skipped);
                         idle = true;
+                        pace.Skipped();
                         continue;
                     }
                     renderer.Draw(target, w, h, input.Head, input.Panels, input.Options);
@@ -255,7 +257,11 @@ public sealed class GlassesWindow : IDisposable
                     }
                     shownLast = input;
                     shownAt = now;
-                    idle = false;
+                    if (pace.Shown(Now(), hz))
+                        Log.P(pace.Free
+                            ? "glasses window: Windows is not holding the frames to the display's rate, so a timer does"
+                            : "glasses window: the frames are held to the display's rate again");
+                    idle = pace.Free;
                 }
                 catch (SharpGenException e)
                 {
