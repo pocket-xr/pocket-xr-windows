@@ -210,6 +210,33 @@ public static class HandChecks
         unknownBack.Side = null;
         Check.That(!HandPalm.TowardFace(unknownBack, cameraFacesYou: true), "hands: facing camera, a hand of unknown side never counts as the palm pose");
 
+        // The model's side, on Google's MediaPipe test pictures (storage.googleapis.com/mediapipe-assets) run through this
+        // app's own detector on 31 December 2026: the model's chance of a right hand, then the wrist and the index and
+        // little fingers' knuckles in the picture. Whose hand it is and which way it is turned was read off the picture.
+        // Up to 0.4.37 the side was the wrong way round, and with it every one of these answers.
+        (string Name, double Right, HandPoint Wrist, HandPoint Index, HandPoint Little, double Aspect, HandSide Side, bool Palm)[] pictures =
+        {
+            ("victory", 0.989, new(0.525, 0.800), new(0.553, 0.453), new(0.331, 0.568), 0.945, HandSide.Right, true),
+            ("pointing_up", 0.992, new(0.479, 0.744), new(0.472, 0.444), new(0.281, 0.574), 0.952, HandSide.Right, true),
+            ("thumb_up", 0.992, new(0.657, 0.662), new(0.412, 0.484), new(0.384, 0.697), 0.941, HandSide.Right, true),
+            ("left_hands", 0.060, new(0.383, 0.929), new(0.601, 0.560), new(0.286, 0.572), 0.942, HandSide.Left, false),
+            ("right_hands", 0.951, new(0.618, 0.929), new(0.396, 0.574), new(0.723, 0.581), 0.942, HandSide.Right, false),
+        };
+        foreach (var pic in pictures)
+        {
+            foreach (bool swap in new[] { false, true })
+            {
+                HandPoint At(HandPoint q) => new(swap ? 1 - q.X : q.X, q.Y);
+                var hand = new HandPoints(At(pic.Wrist), At(pic.Index), At(pic.Index), At(pic.Index), At(pic.Index), At(pic.Little),
+                    At(pic.Little), HandSideExt.FromModel(pic.Right, swap), pic.Aspect);
+                string which = swap ? $"{pic.Name}, turned round" : pic.Name;
+                Check.That(hand.Side == (swap ? pic.Side.Other() : pic.Side), $"hands: {which} is the right side");
+                Check.That(HandPalm.FacesCamera(hand) == pic.Palm && HandPalm.BackToCamera(hand) == !pic.Palm, $"hands: {which} shows its {(pic.Palm ? "palm" : "back")}");
+                Check.That(HandPalm.TowardFace(hand, cameraFacesYou: true) == !pic.Palm, $"hands: {which}, a palm to a laptop's camera clicks and a back opens the launcher");
+            }
+        }
+        Check.That(HandSideExt.FromModel(0.65, mirrored: false) == null && HandSideExt.FromModel(0.35, mirrored: true) == null, "hands: an unsure model gives no side");
+
         // The pinch measure is the same whatever the picture's shape, near or far.
         Check.That(Check.Near(HandMade(gap: 0.6).PinchRatio, 0.6, 0.01), "hands: an open hand reads about 0.6");
         Check.That(Check.Near(HandMade(gap: 0.2, aspect: 16.0 / 9).PinchRatio, 0.2, 0.01), "hands: a pinch reads the same in a wide picture");
