@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using PocketXR.Core;
 
@@ -185,17 +187,17 @@ public static class TrackingChecks
     {
         var s = new SpaceSettings();
         var d = new TrackingOptions(s);
-        Check.That(d.HeadTracking && d.Mode == TrackingMode.BodyAnchor && d.DrawSmoothing && d.StillLock, "the default settings track, smooth and hold");
+        Check.That(d.HeadTracking && d.Mode == TrackingMode.BodyAnchor && d.DrawSmoothing && d.DeadZone == 1, "the default settings track, smooth and hold");
         Check.That(d.DisplayDelayMs == 8 && d.RecentreFollowsTilt && !d.HeadScroll, "the default delay, tilt and Head scroll");
         s.HeadTracking = false;
         s.TrackingMode = TrackingMode.SmoothFollow;
         s.DrawSmoothing = false;
-        s.StillLock = false;
+        s.DeadZone = 0;
         s.DisplayDelayMs = 12;
         s.RecentreFollowsTilt = false;
         s.HeadScroll = true;
         var o = new TrackingOptions(s);
-        Check.That(!o.HeadTracking && o.Mode == TrackingMode.SmoothFollow && !o.DrawSmoothing && !o.StillLock, "the switches are carried over");
+        Check.That(!o.HeadTracking && o.Mode == TrackingMode.SmoothFollow && !o.DrawSmoothing && o.DeadZone == 0, "the switches are carried over");
         Check.That(o.DisplayDelayMs == 12 && !o.RecentreFollowsTilt && o.HeadScroll, "the delay, tilt and Head scroll are carried over");
         Check.That(o != d, "options compare by value");
     }
@@ -404,6 +406,27 @@ public static class TrackingChecks
         Check.That(restLock.Locked, "a still head with jitter is held");
         Check.That(moved < 1e-6 && trackedMoved > 0.005, $"the held picture does not move ({D(moved)} deg) while the head jitters ({D(trackedMoved)} deg)");
 
+        // The dead zone (0.4.39): a slow sway of a quarter of a degree. The less of it, the more of the sway shows; at
+        // full it is the lock as it was, at 0 every pose passes, and nothing jumps in between.
+        var shown = new List<double>();
+        foreach (double amount in new[] { 0, 0.1, 0.25, 0.5, 0.75, 1 })
+        {
+            var zone = new RestLock { Amount = amount };
+            double low = 0, high = 0, last = 0, jump = 0;
+            for (int i = 0; i < 960; i++)
+            {
+                double at = i * TrackingFrame, yaw = 0.25 * Math.Sin(2 * Math.PI * 0.25 * at);
+                double seen = HeadMath.YawPitchDeg(zone.Update(TrackingYaw(yaw), at)).Yaw;
+                if (i > 240) { low = Math.Min(low, seen); high = Math.Max(high, seen); jump = Math.Max(jump, Math.Abs(seen - last)); }
+                last = seen;
+            }
+            shown.Add(high - low);
+            Check.That(jump < 0.05, $"dead zone {amount * 100:0}: no jump ({D(jump)} deg)");
+        }
+        Check.That(Check.Near(shown[0], 0.5, 0.001), $"dead zone 0: the whole sway shows ({D(shown[0])} deg)");
+        Check.That(Enumerable.Range(1, shown.Count - 1).All(i => shown[i] <= shown[i - 1] + 1e-6) && shown[3] < shown[0] * 0.8 && shown[5] < 0.1,
+            $"dead zone: more of it shows less ({string.Join(", ", shown.Select(D))} deg)");
+
         // A turn lets go at once and tracks exactly after the fade.
         var turn = new RestLock();
         Quat q = Quat.Identity;
@@ -459,7 +482,7 @@ public static class TrackingChecks
         }
         Quat row = TrackingYaw(0.03);
         Check.That(HeadMath.AngleDeg(rows.Apply(row), Quat.Identity) < 1e-6, "another pose of a held frame is the held pose");
-        rows.Enabled = false;
+        rows.Amount = 0;
         _ = rows.Update(row, t);
         Check.That(!rows.Locked && HeadMath.AngleDeg(rows.Apply(row), row) < 1e-6, "off, the lock passes the head through");
     }
@@ -490,7 +513,7 @@ public static class TrackingChecks
         rig.Noise = 0.003;
         rig.Run(3.0);
         Check.That(rig.Fusion.BiasReady, "two still seconds teach the bias");
-        Check.That(rig.Pose.Held, "a still head is held by the Still lock");
+        Check.That(rig.Pose.Held, "a still head is held by the dead zone");
         Check.That(Math.Abs(rig.Pose.ReportsPerSecond - 1000) <= 5, $"the report rate is measured ({rig.Pose.ReportsPerSecond})");
         Quat heldPose = rig.Last;
         double moved = 0;
@@ -501,21 +524,21 @@ public static class TrackingChecks
         // A turn to the left at 30 deg/s lets go and is followed closely.
         double rate = 30 * TrackingRad;
         rig.Run(0.3, gyro: new Vec3(0, rate, 0));
-        Check.That(!rig.Pose.Held, "a turn lets the Still lock go");
+        Check.That(!rig.Pose.Held, "a turn lets the dead zone go");
         rig.Run(0.7, gyro: new Vec3(0, rate, 0));
         double yaw = rig.Pose.YawPitchDeg.Yaw;
         Check.That(Check.Near(yaw, 30, 2.0), $"a second at 30 deg/s to the left is drawn at {D(yaw)} deg");
 
         // Without smoothing and lock the drawn pose is the predicted head: ahead of the measured one in a turn.
         rig.Options.DrawSmoothing = false;
-        rig.Options.StillLock = false;
+        rig.Options.DeadZone = 0;
         // 5000 reports so far; 504 more end on a drawn frame (every 16th), so the frame's pose is from the newest report.
         rig.Run(0.504, gyro: new Vec3(0, rate, 0));
         double plain = rig.Pose.YawPitchDeg.Yaw;
         double measured = rig.Fusion.Latest() is HeadSample newest ? HeadMath.YawPitchDeg(newest.Orientation).Yaw : 0;
         // 1.5 frames and 8 ms at 30 deg/s is 0.99 deg.
         Check.That(Check.Near(plain - measured, 0.99, 0.1), $"the pose is predicted to the frame's light ({D(plain - measured)} deg ahead)");
-        Check.That(!rig.Pose.Held, "with the Still lock off nothing is held");
+        Check.That(!rig.Pose.Held, "with the dead zone off nothing is held");
 
         // Head tracking off: the screens are head-locked.
         rig.Options.HeadTracking = false;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using PocketXR.Core;
@@ -26,6 +27,15 @@ public static class Pointer
     {
         var input = new MouseInput { Type = 0, Flags = down ? 0x0002u : 0x0004u };
         SendInput(1, new[] { input }, Marshal.SizeOf<MouseInput>());
+    }
+
+    /// <summary>Turns the mouse wheel where the pointer is, 120 a notch: [up] towards the top, [right] sideways.</summary>
+    public static void Wheel(int up, int right)
+    {
+        var turns = new List<MouseInput>();
+        if (up != 0) turns.Add(new MouseInput { Type = 0, Flags = 0x0800u, MouseData = unchecked((uint)up) });
+        if (right != 0) turns.Add(new MouseInput { Type = 0, Flags = 0x1000u, MouseData = unchecked((uint)right) });
+        if (turns.Count > 0) SendInput((uint)turns.Count, turns.ToArray(), Marshal.SizeOf<MouseInput>());
     }
 
     // INPUT with its MOUSEINPUT, laid out as on 64-bit Windows (40 bytes: the union starts 8 bytes in).

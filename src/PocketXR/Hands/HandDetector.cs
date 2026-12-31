@@ -8,11 +8,11 @@ using PocketXR.Core;
 
 namespace PocketXR.Hands;
 
-// Finds a hand in a camera picture with Google's MediaPipe hand models (the same two the Android app runs, from
+// Finds up to two hands in a camera picture with Google's MediaPipe hand models (the same two the Android app runs, from
 // hand_landmarker.task, Apache 2.0), converted to ONNX and run on the CPU with ONNX Runtime. Two steps, as MediaPipe
 // does them: a palm detector looks over the whole picture, then a landmark model reads the hand's 21 points from a
 // square cut out round the palm and turned upright. While the hand stays in view the next square is worked out from
-// its points, and the palm detector is not run again. The numbers (anchors, the squares' size and shift) are
+// its points, and the palm detector only looks now and then for the other hand. The numbers (anchors, the squares' size and shift) are
 // MediaPipe's own, from its hand landmarker graphs.
 
 /// <summary>One hand as the landmark model found it: its 21 points in the picture (0 to 1, y down), how sure the
@@ -20,6 +20,9 @@ namespace PocketXR.Hands;
 public sealed class DetectedHand
 {
     public required (double X, double Y)[] Points { get; init; }
+    /// <summary>The same points in metres about the hand's own middle, in depth too: how the fingers are bent, whichever
+    /// way the hand is turned.</summary>
+    public required Vec3[] World { get; init; }
     /// <summary>0 to 1: the landmark model's own score that a hand is there.</summary>
     public required double Presence { get; init; }
     /// <summary>The model's side for the hand: in a picture that is not mirrored, a right label is the person's own
@@ -37,7 +40,7 @@ public sealed class DetectedHand
         HandPoint P(int i) => new(mirrored ? 1 - Points[i].X : Points[i].X, Points[i].Y);
         HandSide? side = HandSideExt.FromModel(LabelRight ? LabelScore : 1 - LabelScore, mirrored);
         return new HandPoints(P(Wrist), P(ThumbTip), P(IndexTip), P(IndexKnuckle), P(MiddleKnuckle), P(RingKnuckle),
-            P(LittleKnuckle), side, aspect);
+            P(LittleKnuckle), side, aspect) { Shape = HandShapes.Of(World) };
     }
 }
 
@@ -58,12 +61,19 @@ public sealed class HandDetector : IDisposable
     private readonly float[] palmPixels = new float[PalmSize * PalmSize * 3];
     private readonly float[] markPixels = new float[MarkSize * MarkSize * 3];
     private static readonly (float X, float Y)[] Anchors = MakeAnchors();
-    private HandRoi? tracked;
+    /// <summary>The squares of the hands being followed, the longest followed first; two at most.</summary>
+    private List<HandRoi> tracked = new();
+    public const int MostHands = 2;
+    /// <summary>With one hand in view the whole picture is only searched for another this often, as the search costs
+    /// about as much again as following a hand.</summary>
+    private const double OtherHandMs = 400;
+    private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    private double searchedMs = double.NegativeInfinity;
 
     /// <summary>Milliseconds the last frame took in each step, for the log.</summary>
     public double PalmMs { get; private set; }
     public double MarksMs { get; private set; }
-    /// <summary>The palm detector ran on the last frame (no hand was being followed).</summary>
+    /// <summary>The palm detector ran on the last frame (no hand was being followed, or it was time to look for a second).</summary>
     public bool RanPalm { get; private set; }
 
     private HandDetector(InferenceSession palm, InferenceSession marks)
@@ -105,37 +115,58 @@ public sealed class HandDetector : IDisposable
         return m.ToArray();
     }
 
-    /// <summary>Forgets the hand being followed, so the next frame looks over the whole picture.</summary>
-    public void Reset() => tracked = null;
+    /// <summary>Forgets the hands being followed, so the next frame looks over the whole picture.</summary>
+    public void Reset()
+    {
+        tracked.Clear();
+        searchedMs = double.NegativeInfinity;
+    }
 
-    /// <summary>The hand in a picture of [width] x [height] pixels, 4 bytes each in the order blue, green, red,
-    /// alpha, [stride] bytes a row. Null when there is none.</summary>
-    public DetectedHand? Detect(byte[] bgra, int width, int height, int stride)
+    /// <summary>The hands in a picture of [width] x [height] pixels, 4 bytes each in the order blue, green, red,
+    /// alpha, [stride] bytes a row: none, one or two, the one followed longest first.</summary>
+    public List<DetectedHand> Detect(byte[] bgra, int width, int height, int stride)
     {
         RanPalm = false;
-        PalmMs = 0;
-        if (tracked is HandRoi roi)
+        PalmMs = MarksMs = 0;
+        var hands = new List<DetectedHand>();
+        var next = new List<HandRoi>();
+        void Read(HandRoi roi)
         {
-            DetectedHand? hand = ReadHand(bgra, width, height, stride, roi);
-            if (hand != null) return hand;
+            if (hands.Count >= MostHands || ReadHand(bgra, width, height, stride, roi) is not (DetectedHand hand, HandRoi square)) return;
+            // Two squares that have slid onto one hand are that one hand.
+            if (next.Exists(n => SameHand(n, square))) return;
+            hands.Add(hand);
+            next.Add(square);
         }
-        RanPalm = true;
-        var t = System.Diagnostics.Stopwatch.StartNew();
-        HandRoi? found = FindPalm(bgra, width, height, stride);
-        PalmMs = t.Elapsed.TotalMilliseconds;
-        if (found is not HandRoi palmRoi)
+        foreach (HandRoi roi in tracked) Read(roi);
+        double now = clock.Elapsed.TotalMilliseconds;
+        // At once when a hand that was being followed slipped away: it may only have moved or closed quickly.
+        bool slipped = hands.Count < tracked.Count;
+        if (hands.Count == 0 || (hands.Count < MostHands && (slipped || now - searchedMs >= OtherHandMs)))
         {
-            tracked = null;
-            MarksMs = 0;
-            return null;
+            RanPalm = true;
+            searchedMs = now;
+            var t = System.Diagnostics.Stopwatch.StartNew();
+            List<HandRoi> found = FindPalms(bgra, width, height, stride);
+            PalmMs = t.Elapsed.TotalMilliseconds;
+            foreach (HandRoi palmRoi in found)
+                if (!next.Exists(n => SameHand(n, palmRoi))) Read(palmRoi);
         }
-        return ReadHand(bgra, width, height, stride, palmRoi);
+        tracked = next;
+        return hands;
+    }
+
+    /// <summary>Two squares so close together for their size that they are round the same hand.</summary>
+    private static bool SameHand(HandRoi a, HandRoi b)
+    {
+        double dx = a.CentreX - b.CentreX, dy = a.CentreY - b.CentreY;
+        return Math.Sqrt(dx * dx + dy * dy) < 0.3 * Math.Min(a.Width, b.Width);
     }
 
     // MARK: the palm detector
 
-    /// <summary>The square to read the hand from, round the surest palm in the picture; null when there is none.</summary>
-    private HandRoi? FindPalm(byte[] bgra, int width, int height, int stride)
+    /// <summary>The squares to read hands from, round the palms in the picture, the surest first.</summary>
+    private List<HandRoi> FindPalms(byte[] bgra, int width, int height, int stride)
     {
         // The whole picture made to fit 192 x 192 without stretching, with black either side (MediaPipe:
         // keep_aspect_ratio, zero border).
@@ -166,41 +197,46 @@ public sealed class HandDetector : IDisposable
             if (v.Length == Anchors.Length * 18) boxes = v;
             else if (v.Length == Anchors.Length) scores = v;
         }
-        if (boxes == null || scores == null) return null;
+        var found = new List<HandRoi>();
+        if (boxes == null || scores == null) return found;
 
         // The surest palm, then every palm that overlaps it averaged in by its score (MediaPipe: weighted
         // non-maximum suppression, overlap 0.3), which steadies the box from frame to frame.
-        int best = -1;
-        double bestScore = 0;
+        var left = new List<(double Score, Palm Palm)>();
         for (int k = 0; k < scores.Length; k++)
         {
             double s = Sigmoid(scores[k]);
-            if (s > bestScore) { bestScore = s; best = k; }
+            if (s >= MinPalmScore) left.Add((s, Decode(boxes, k)));
         }
-        if (best < 0 || bestScore < MinPalmScore) return null;
-        Palm top = Decode(boxes, best);
-        double sum = 0, cx = 0, cy = 0, w = 0, h = 0, k0x = 0, k0y = 0, k2x = 0, k2y = 0;
-        for (int k = 0; k < scores.Length; k++)
+        while (left.Count > 0 && found.Count < MostHands)
         {
-            double s = Sigmoid(scores[k]);
-            if (s < MinPalmScore) continue;
-            Palm p = Decode(boxes, k);
-            if (Overlap(top, p) < 0.3) continue;
-            sum += s;
-            cx += s * p.Cx; cy += s * p.Cy; w += s * p.W; h += s * p.H;
-            k0x += s * p.WristX; k0y += s * p.WristY; k2x += s * p.MiddleX; k2y += s * p.MiddleY;
-        }
-        cx /= sum; cy /= sum; w /= sum; h /= sum; k0x /= sum; k0y /= sum; k2x /= sum; k2y /= sum;
+            (double Score, Palm Palm) top = left[0];
+            foreach ((double Score, Palm Palm) one in left)
+                if (one.Score > top.Score) top = one;
+            double sum = 0, cx = 0, cy = 0, w = 0, h = 0, k0x = 0, k0y = 0, k2x = 0, k2y = 0;
+            foreach ((double s, Palm p) in left)
+            {
+                if (Overlap(top.Palm, p) < 0.3) continue;
+                sum += s;
+                cx += s * p.Cx; cy += s * p.Cy; w += s * p.W; h += s * p.H;
+                k0x += s * p.WristX; k0y += s * p.WristY; k2x += s * p.MiddleX; k2y += s * p.MiddleY;
+            }
+            // A box with no size overlaps nothing, itself included.
+            if (sum <= 0) break;
+            left.RemoveAll(one => Overlap(top.Palm, one.Palm) >= 0.3);
+            cx /= sum; cy /= sum; w /= sum; h /= sum; k0x /= sum; k0y /= sum; k2x /= sum; k2y /= sum;
 
-        // Back from the 192 square to the picture's own pixels.
-        double X(double v) => (v * PalmSize - padX) / scale;
-        double Y(double v) => (v * PalmSize - padY) / scale;
-        double boxW = w * PalmSize / scale, boxH = h * PalmSize / scale;
-        double wx = X(k0x), wy = Y(k0y), mx = X(k2x), my = Y(k2y);
-        // Turned so the wrist is below the middle finger's knuckle (MediaPipe: rotation from keypoint 0 to 2, 90 degrees).
-        double rotation = Normalise(Math.PI / 2 - Math.Atan2(-(my - wy), mx - wx));
-        // Made square on its longer side, 2.6 times as large, and moved half its height towards the fingers.
-        return Transform(new HandRoi(X(cx), Y(cy), boxW, boxH, rotation), 2.6, -0.5);
+            // Back from the 192 square to the picture's own pixels.
+            double X(double v) => (v * PalmSize - padX) / scale;
+            double Y(double v) => (v * PalmSize - padY) / scale;
+            double boxW = w * PalmSize / scale, boxH = h * PalmSize / scale;
+            double wx = X(k0x), wy = Y(k0y), mx = X(k2x), my = Y(k2y);
+            // Turned so the wrist is below the middle finger's knuckle (MediaPipe: rotation from keypoint 0 to 2, 90 degrees).
+            double rotation = Normalise(Math.PI / 2 - Math.Atan2(-(my - wy), mx - wx));
+            // Made square on its longer side, 2.6 times as large, and moved half its height towards the fingers.
+            found.Add(Transform(new HandRoi(X(cx), Y(cy), boxW, boxH, rotation), 2.6, -0.5));
+        }
+        return found;
     }
 
     private readonly record struct Palm(double Cx, double Cy, double W, double H, double WristX, double WristY, double MiddleX, double MiddleY);
@@ -247,9 +283,9 @@ public sealed class HandDetector : IDisposable
 
     // MARK: the landmark model
 
-    /// <summary>Reads the hand's 21 points from [roi]. Keeps the square for the next frame when it is a hand, and
-    /// returns null (and forgets it) when it is not.</summary>
-    private DetectedHand? ReadHand(byte[] bgra, int width, int height, int stride, HandRoi roi)
+    /// <summary>Reads the hand's 21 points from [roi]. With it comes the square for the next frame; null
+    /// when it is not a hand.</summary>
+    private (DetectedHand Hand, HandRoi Next)? ReadHand(byte[] bgra, int width, int height, int stride, HandRoi roi)
     {
         var t = System.Diagnostics.Stopwatch.StartNew();
         double cos = Math.Cos(roi.Rotation), sin = Math.Sin(roi.Rotation);
@@ -269,38 +305,36 @@ public sealed class HandDetector : IDisposable
             marks.Run(new[] { NamedOnnxValue.CreateFromTensor(marksInput, input) });
         // Four outputs: the 21 points in the square's pixels [1, 63], the presence [1, 1], the hand's side [1, 1],
         // and the points in metres [1, 63]. The two single numbers come in that order; the points are the first 63.
-        float[]? points = null;
+        float[]? points = null, metres = null;
         var singles = new List<float>();
         foreach (DisposableNamedOnnxValue o in outs)
         {
             float[] val = o.AsEnumerable<float>().ToArrayFast();
             if (val.Length == 63 && points == null) points = val;
+            else if (val.Length == 63) metres = val;
             else if (val.Length == 1) singles.Add(val[0]);
         }
-        MarksMs = t.Elapsed.TotalMilliseconds;
-        if (points == null || singles.Count < 2)
-        {
-            tracked = null;
-            return null;
-        }
+        MarksMs += t.Elapsed.TotalMilliseconds;
+        if (points == null || metres == null || singles.Count < 2) return null;
         // Both already 0 to 1 (checked 18 Nov 2026: 0.60 for a rough crop of a hand, 0.002 for a plain grey square).
         double presence = singles[0], label = singles[1];
-        if (presence < MinPresence)
-        {
-            tracked = null;
-            return null;
-        }
+        if (presence < MinPresence) return null;
         var px = new (double X, double Y)[21];
         var pic = new (double X, double Y)[21];
+        var world = new Vec3[21];
         for (int n = 0; n < 21; n++)
         {
             double u = points[n * 3] / MarkSize - 0.5, v = points[n * 3 + 1] / MarkSize - 0.5;
             double dx = u * roi.Width, dy = v * roi.Height;
             px[n] = (roi.CentreX + cos * dx - sin * dy, roi.CentreY + sin * dx + cos * dy);
             pic[n] = (px[n].X / width, px[n].Y / height);
+            world[n] = new Vec3(metres[n * 3], metres[n * 3 + 1], metres[n * 3 + 2]);
         }
-        tracked = FromPoints(px);
-        return new DetectedHand { Points = pic, Presence = presence, LabelRight = label > 0.5, LabelScore = Math.Max(label, 1 - label) };
+        var hand = new DetectedHand
+        {
+            Points = pic, World = world, Presence = presence, LabelRight = label > 0.5, LabelScore = Math.Max(label, 1 - label),
+        };
+        return (hand, FromPoints(px));
     }
 
     /// <summary>The square for the next frame from this frame's points (MediaPipe: hand landmarks to rect, then

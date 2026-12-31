@@ -59,7 +59,7 @@ public static class SettingsHands
         if (line is HandLines.NoCamera or HandLines.NoCameraAny) return "Windows shows no such camera. Choose another under Camera.";
         if (line == HandLines.NotAllowed) return "Allow the camera under Permission, then start hands again.";
         if (line == HandLines.NoOpen) return "Another app may be using it.";
-        if (line == HandLines.Steady) return "A pinch still clicks where the pointer is, and the palm gestures still work.";
+        if (line == HandLines.Steady) return "A pinch still clicks where the pointer is, and the other gestures still work.";
         if (state.HandsRunning)
         {
             if (state.HandsSeen == 0)
@@ -173,25 +173,35 @@ public static class SettingsHands
         IEnumerable<UIElement?> Rows(Binder own)
         {
             bool facing = state.HandsFacing, look = store.S.HandAim == HandAim.LookAndPinch, air = facing && !look;
-            // The same pose with either camera (HandPalm.TowardFace): with a camera that faces you, the back of the hand to it.
-            string palm = facing ? "Palm to your face (back of the hand to the camera)" : "Palm to your face";
+            bool scrolls = store.S.HandScroll;
             yield return Gesture(HandsGlyphKind.Point, look ? "Look" : air ? "Move your hand" : "Point",
                 look ? "The pointer goes where you look while a hand is in view."
                 : air ? "The pointer moves over the screen you are looking at, as on a trackpad in the air."
                 : "The pointer goes where your hand is, as you see it through the glasses.");
             yield return Kit.Divider();
-            yield return Gesture(HandsGlyphKind.Pinch, "Pinch", "Thumb and first finger together is a press; apart again is a click.");
+            yield return Gesture(HandsGlyphKind.Pinch, "Pinch and let go", "Clicks. Thumb and first finger together, then apart.");
             yield return Kit.Divider();
-            yield return Gesture(HandsGlyphKind.Drag, "Pinch and move",
-                look ? "Drags. Keep the pinch and turn your head; let go to drop." : "Drags. Keep the pinch and move your hand; let go to drop.");
+            if (scrolls)
+            {
+                yield return Gesture(HandsGlyphKind.Scroll, "Pinch and move",
+                    "Scrolls, up and down or sideways. The page goes with your hand, as on a touch screen.");
+                yield return Kit.Divider();
+            }
+            yield return Gesture(HandsGlyphKind.Drag, scrolls ? "Pinch, hold still for a moment, then move" : "Pinch and move",
+                (scrolls ? "Drags a window, a scroll bar or a selection. The moment is just over half a second. " : "Drags. ")
+                + (look ? "Turn your head to carry it; let go to drop." : "Let go to drop."));
             yield return Kit.Divider();
-            yield return Gesture(HandsGlyphKind.PalmPinch, $"{palm}, then a short pinch", "Opens or closes the launcher.");
+            yield return Gesture(HandsGlyphKind.PalmTwice, "One palm: close and open it twice",
+                "Recentres the screens in front of you. Show the camera your open palm first. Two taps on the glasses do the same, where the glasses report taps.");
             yield return Kit.Divider();
-            yield return Gesture(HandsGlyphKind.PalmHold, $"{palm}, pinch and hold", "Recentres the screens in front of you.");
+            yield return Gesture(HandsGlyphKind.BothPalms, "Both palms: close and open them together", "Opens or closes the launcher. Show the camera both open palms first.");
             yield return Kit.Divider();
-            yield return Kit.Note("There is no scroll gesture yet. A pinch is a press, moving is a drag, letting go lets go.");
+            yield return SettingsParts.ToggleRow(own, "Scroll by pinching and moving", "Off, a pinch that moves drags at once and nothing scrolls, as in earlier versions.",
+                () => store.S.HandScroll, v => store.Update(s => s.HandScroll = v));
+            yield return Kit.Divider();
+            yield return Kit.Note("These are the same for the glasses' camera and a camera that faces you. They are new and have not been tried with a live camera yet.");
         }
-        return SettingsParts.LiveCard(b, "What your hands do", () => (state.HandsFacing, store.S.HandAim), Rows);
+        return SettingsParts.LiveCard(b, "What your hands do", () => (state.HandsFacing, store.S.HandAim, store.S.HandScroll), Rows);
     }
 
     // MARK: calibration (the glasses' camera) and reach (a camera that faces you)
@@ -283,11 +293,11 @@ public static class SettingsHands
     }
 }
 
-public enum HandsGlyphKind { Point, Pinch, Drag, PalmPinch, PalmHold }
+public enum HandsGlyphKind { Point, Pinch, Drag, Scroll, PalmTwice, BothPalms }
 
 /// <summary>
 /// A small drawing of a hand doing one gesture, on a glass tile: the hand in the ink colour, what matters in the
-/// accent (where the pointer is, where the fingers meet, which way a drag goes, the palm, the hold).
+/// accent (where the pointer is, where the fingers meet, which way a drag or a scroll goes, the palm, how often).
 /// </summary>
 public sealed class HandsGlyph : FrameworkElement
 {
@@ -342,10 +352,21 @@ public sealed class HandsGlyph : FrameworkElement
     public static readonly Point Meet = new(17.5, 24.5);
 
     /// <summary>The hand and its marks on a 52 by 52 grid (scale the drawing to make it larger).</summary>
-    public static void DrawHand(DrawingContext dc, HandsGlyphKind kind)
+    public static void DrawHand(DrawingContext dc, HandsGlyphKind kind, bool marks = true)
     {
-        bool pinched = kind != HandsGlyphKind.Point;
-        bool palm = kind is HandsGlyphKind.PalmPinch or HandsGlyphKind.PalmHold;
+        if (kind == HandsGlyphKind.BothPalms)
+        {
+            // Two of the one palm, half as large, one the mirror of the other.
+            foreach (double side in new[] { 1.0, -1.0 })
+            {
+                dc.PushTransform(new MatrixTransform(0.62 * side, 0, 0, 0.62, side > 0 ? 20.5 : 31.5, 9.5));
+                DrawHand(dc, HandsGlyphKind.PalmTwice, marks: false);
+                dc.Pop();
+            }
+            return;
+        }
+        bool pinched = kind is HandsGlyphKind.Pinch or HandsGlyphKind.Drag or HandsGlyphKind.Scroll;
+        bool palm = kind == HandsGlyphKind.PalmTwice;
 
         // The hand: a palm and five fingers as round ended strokes, one silhouette. A right hand from behind (or a
         // left one from the front): the thumb is on the left. It sits to the right, leaving the left for the marks.
@@ -375,6 +396,7 @@ public sealed class HandsGlyph : FrameworkElement
             dc.DrawEllipse(Theme.Card, new Pen(Theme.Accent, 1.8), centre, 4.2, 4.2);
         }
 
+        if (!marks) return;
         switch (kind)
         {
             case HandsGlyphKind.Point:
@@ -399,30 +421,23 @@ public sealed class HandsGlyph : FrameworkElement
                 Spark(dc, Meet);
                 break;
             }
-            case HandsGlyphKind.PalmHold:
+            case HandsGlyphKind.Scroll:
             {
-                // Held: three quarters of a circle round the pinch, as a clock filling.
-                const double r = 8.2;
-                Point top = new(Meet.X, Meet.Y - r), left = new(Meet.X - r, Meet.Y);
-                var held = new StreamGeometry();
-                using (StreamGeometryContext c = held.Open())
+                // The pinch, carried up and down.
+                Pen shaft = Round(Theme.Accent, 1.8);
+                foreach (double way in new[] { -1.0, 1.0 })
                 {
-                    c.BeginFigure(top, false, false);
-                    c.ArcTo(left, new Size(r, r), 0, true, SweepDirection.Clockwise, true, true);
+                    var tip = new Point(8.5, Meet.Y + way * 13);
+                    dc.DrawGeometry(null, shaft, Path(new Point(8.5, Meet.Y + way * 3), tip));
+                    dc.DrawGeometry(null, shaft, Path(new Point(tip.X - 3.4, tip.Y - way * 3.6), tip, new Point(tip.X + 3.4, tip.Y - way * 3.6)));
                 }
-                held.Freeze();
-                var rest = new StreamGeometry();
-                using (StreamGeometryContext c = rest.Open())
-                {
-                    c.BeginFigure(left, false, false);
-                    c.ArcTo(top, new Size(r, r), 0, false, SweepDirection.Clockwise, true, true);
-                }
-                rest.Freeze();
-                dc.DrawGeometry(null, Round(Theme.White(0.16), 1.8), rest);
-                dc.DrawGeometry(null, Round(Theme.Accent, 1.8), held);
                 Spark(dc, Meet);
                 break;
             }
+            case HandsGlyphKind.PalmTwice:
+                // Twice: two dots beside the hand.
+                foreach (double y in new[] { 14.0, 22.0 }) dc.DrawEllipse(Theme.Accent, null, new Point(10, y), 2.7, 2.7);
+                break;
             default:
                 Spark(dc, Meet);
                 break;

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 using PocketXR.Core;
 
@@ -47,5 +48,51 @@ public static class SettingsChecks
         var old70 = EdgeFadeLook.Widths(0.7);
         Check.That(System.Math.Abs(old70.Outer - 96) < 0.5 && System.Math.Abs(old70.Inner - 48) < 0.5 && System.Math.Abs(old70.Vertical - 48) < 0.5, "edge fade: 70% looks as Soft did");
         Check.That(EdgeFadeLook.Widths(0.05).Outer is > 4 and < 5 && EdgeFadeLook.Widths(0.4).Outer < 96 / 2.0, "edge fade: the low end is thin and fine");
+
+        // The dead zone, a slider since 0.4.39 in place of the Still lock switch, saved beside it.
+        Check.That(new SpaceSettings().DeadZone == 1 && Fade("{\"stillLock\": false}")?.DeadZone == 0 && Fade("{\"stillLock\": true}")?.DeadZone == 1, "dead zone: the old switch becomes 0 or 100");
+        Check.That(Fade("{\"stillLock\": true, \"deadZone\": 0.35}")?.DeadZone == 0.35, "dead zone: the amount wins over the switch");
+        var third = new SpaceSettings { DeadZone = 0.35 };
+        Check.That(SpaceSettings.TryDecode(third.Encode())?.DeadZone == 0.35 && third != new SpaceSettings(), "dead zone: kept in a round trip, and counts in equality");
+        Check.That(Encoding.UTF8.GetString(third.Encode()).Contains("\"stillLock\": true") || Encoding.UTF8.GetString(third.Encode()).Contains("\"stillLock\":true"), "dead zone: an older version still finds its switch");
+        Check.That(new SpaceSettings { DeadZone = 7 }.Clamped.DeadZone == 1 && new SpaceSettings { DeadZone = -1 }.Clamped.DeadZone == 0, "dead zone: held to 0 to 100");
+        var drags = new SpaceSettings { HandScroll = false };
+        Check.That(new SpaceSettings().HandScroll && SpaceSettings.TryDecode(drags.Encode())?.HandScroll == false && drags != new SpaceSettings(), "scroll by pinching: on at first, kept, and counts in equality");
+
+        SearchChecks();
+        ToneChecks();
+    }
+
+    private static void SearchChecks()
+    {
+        SettingsEntry[] all =
+        {
+            new("Calibration", "Hands", "", Heading: true), new("Calibrate the glasses", "Drift", "Press Calibrate, take the glasses off. Calibrate"),
+            new("Drift trim", "Drift", "For screens that still creep slowly sideways"), new("Dead zone", "Advanced", "Holds the screens still. At 100 it is the Still lock of earlier versions."),
+            new("Recentre", "Size and shape", "Brings the screens in front"), new("Calibrate hand aim", "Calibration", "Five dots"),
+            new("Edge fade", "Look", "To black at the edges"), new("Glow colour", "Look", "Blue"),
+            new("Display delay", "Advanced", "How far ahead"), new("Screens", "Screens", "How many floating screens"),
+        };
+        string Best(string typed) => SettingsSearch.Find(all, typed) is { Count: > 0 } f ? all[f[0]].Title : "";
+        Check.That(Best("calib") == "Calibrate the glasses", $"search: a few letters find Calibrate, before a card's name ({Best("calib")})");
+        Check.That(SettingsSearch.Find(all, "calibrate").Take(2).All(i => all[i].Title.StartsWith("Calibrate")), "search: names come before words under them");
+        Check.That(Best("calibrate drift") == "Calibrate the glasses", "search: every word counts, the card's name too");
+        Check.That(Best("recenter") == "Recentre" && Best("Recent") == "Recentre" && Best("color") == "Glow colour", "search: American spelling finds ours");
+        Check.That(Best("still lock") == "Dead zone" && Best("deadzone") == "Dead zone" && Best("DEAD") == "Dead zone", "search: the old name finds the dead zone");
+        Check.That(Best("calbrate").StartsWith("Calibrate") && Best("calirbate").StartsWith("Calibrate") && Best("dispaly") == "Display delay", "search: one slip of a finger is forgiven");
+        Check.That(SettingsSearch.Find(all, "").Count == 0 && SettingsSearch.Find(all, "  ,").Count == 0 && SettingsSearch.Find(all, "zebra").Count == 0, "search: nothing typed, or nothing like it, finds nothing");
+        Check.That(SettingsSearch.Find(all, "drift zebra").Count == 0, "search: one word that is nowhere finds nothing");
+    }
+
+    private static void ToneChecks()
+    {
+        byte[] wav = Tones.Wav(Tones.Worked);
+        int samples = 2 * (int)System.Math.Round(0.15 * Tones.Rate);
+        Check.That(wav.Length == 44 + samples * 2 && Encoding.ASCII.GetString(wav, 0, 4) == "RIFF" && Encoding.ASCII.GetString(wav, 8, 8) == "WAVEfmt " && System.BitConverter.ToInt32(wav, 40) == samples * 2, "sounds: a whole WAV file");
+        short At(int i) => System.BitConverter.ToInt16(wav, 44 + i * 2);
+        int loudest = 0;
+        for (int i = 0; i < samples; i++) loudest = System.Math.Max(loudest, System.Math.Abs((int)At(i)));
+        Check.That(At(0) == 0 && At(samples - 1) == 0 && loudest is > 9000 and < 9900, $"sounds: they start and end in silence, not loud ({loudest})");
+        Check.That(Tones.SecondsLeft(8, 0) == 8 && Tones.SecondsLeft(8, 0.25) == 8 && Tones.SecondsLeft(8, 5.01) == 3 && Tones.SecondsLeft(8, 7.9) == 1 && Tones.SecondsLeft(8, 8) == 0 && Tones.SecondsLeft(8, 9) == 0, "sounds: the countdown goes 8 to 1");
     }
 }

@@ -272,17 +272,16 @@ public static class Tools
         }
         for (int pass = 1; pass <= 2; pass++)
         {
-            Hands.DetectedHand? hand = detector.Detect(pixels, w, h, stride);
+            List<Hands.DetectedHand> found = detector.Detect(pixels, w, h, stride);
             Console.WriteLine($"pass {pass}: {(detector.RanPalm ? "palm search" : "followed")}, palm {detector.PalmMs:0} ms, points {detector.MarksMs:0} ms");
-            if (hand == null)
+            if (found.Count == 0) Console.WriteLine("  no hand");
+            foreach (Hands.DetectedHand hand in found)
             {
-                Console.WriteLine("  no hand");
-                continue;
+                Console.WriteLine(FormattableString.Invariant($"  presence {hand.Presence:0.000}, the model's label {(hand.LabelRight ? "Right" : "Left")} ({hand.LabelScore:0.00})"));
+                for (int n = 0; n < 21; n++) Console.WriteLine(FormattableString.Invariant($"  {n,2} {hand.Points[n].X:0.0000} {hand.Points[n].Y:0.0000}"));
+                HandPoints p = hand.ToHandPoints((double)w / h, mirrored: false);
+                Console.WriteLine(FormattableString.Invariant($"  pinch ratio {p.PinchRatio:0.00}, side {p.Side?.RawValue() ?? "unknown"}, palm to camera {HandPalm.FacesCamera(p)}, {p.Shape}"));
             }
-            Console.WriteLine(FormattableString.Invariant($"  presence {hand.Presence:0.000}, the model's label {(hand.LabelRight ? "Right" : "Left")} ({hand.LabelScore:0.00})"));
-            for (int n = 0; n < 21; n++) Console.WriteLine(FormattableString.Invariant($"  {n,2} {hand.Points[n].X:0.0000} {hand.Points[n].Y:0.0000}"));
-            HandPoints p = hand.ToHandPoints((double)w / h, mirrored: false);
-            Console.WriteLine(FormattableString.Invariant($"  pinch ratio {p.PinchRatio:0.00}, side {p.Side?.RawValue() ?? "unknown"}, palm to camera {HandPalm.FacesCamera(p)}"));
         }
         return 0;
     }
@@ -334,7 +333,8 @@ public static class Tools
             if (f.TimeMs - last < 200) return;
             last = f.TimeMs;
             string what = f.Hands.Count == 0 ? (camera.Dark ? "dark, no hand" : "no hand")
-                : FormattableString.Invariant($"hand at {f.Hands[0].Centre.X:0.00}, {f.Hands[0].Centre.Y:0.00}, pinch {f.Hands[0].PinchRatio:0.00}, {f.Hands[0].Side?.RawValue() ?? "side unknown"}, palm to camera {HandPalm.FacesCamera(f.Hands[0])}");
+                : string.Join("; ", f.Hands.Select(h => FormattableString.Invariant(
+                    $"hand at {h.Centre.X:0.00}, {h.Centre.Y:0.00}, pinch {h.PinchRatio:0.00}, {h.Side?.RawValue() ?? "side unknown"}, palm to camera {HandPalm.FacesCamera(h)}, {h.Shape}")));
             Console.WriteLine($"{f.TimeMs / 1000:0.0} s  {what}");
         };
         Thread.Sleep(TimeSpan.FromSeconds(seconds));

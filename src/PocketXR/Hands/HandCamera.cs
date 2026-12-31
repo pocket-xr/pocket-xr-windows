@@ -270,23 +270,22 @@ public sealed class HandCamera
                 if (pixels.Length != stride * h) pixels = new byte[stride * h];
                 bitmap.CopyToBuffer(pixels.AsBuffer());
                 double start = Now;
-                DetectedHand? hand;
+                List<DetectedHand> found;
                 try
                 {
-                    hand = detector.Detect(pixels, w, h, stride);
+                    found = detector.Detect(pixels, w, h, stride);
                 }
                 catch (Exception e)
                 {
                     Log.P($"hands: the detector failed: {e.Message}");
-                    hand = null;
+                    found = new List<DetectedHand>();
                 }
                 double took = Now - start;
                 totalMs += took;
                 detections++;
                 if (detector.RanPalm) palms++;
                 double aspect = (double)w / Math.Max(h, 1);
-                var hands = new List<HandPoints>();
-                if (hand != null) hands.Add(hand.ToHandPoints(aspect, Facing));
+                List<HandPoints> hands = found.ConvertAll(hand => hand.ToHandPoints(aspect, Facing));
                 seen += hands.Count;
                 // About once a second: is there anything to see in the picture at all?
                 if (lightChecks++ % 8 == 0)
