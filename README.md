@@ -38,7 +38,7 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   Steady mode is remembered: if it was on, it comes back on when the glasses connect.
 - **Settings**: a live picture of your Space, eye distance, brightness, the glow around the screen you look at, edge
   fade (a slider, 0 to 100%), tracking (Body Anchor or Smooth Follow), head scroll, the tracking readings, a Glasses report, settings saved
-  to and restored from a file, open when you sign in, and a break reminder (a short note in the glasses after 20, 30,
+  to and restored from a file, a search box (Ctrl+F) that takes you to a setting by its name, open when you sign in, and a break reminder (a short note in the glasses after 20, 30,
   45 or 60 minutes of wearing them; off at first).
 - **Taps on the glasses** (Settings, Head tracking; off by default; a tester's double taps recentre on Windows with an XBX A01+): tap the frame twice to
   recentre, three times for the next layout (the closest to the Steam Deck's "switch view": the layout is the one view
@@ -74,8 +74,11 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   gave them by hand is kept while you look within 25 degrees of them. Asked for by Pierre Zammit, who
   uses it with an XBX A01+.
 - **Drift** (Settings, Head tracking): Calibrate measures the glasses' drift while they lie still and remembers it for that
-  model; Drift trim turns the screens up to 6 degrees a minute against what is left. From the Steam Deck app. Checked by
+  model; Drift trim turns the screens up to 6 degrees a minute against what is left. Calibrate counts down
+  and plays a sound when it worked, for when the glasses are your only screen. From the Steam Deck app. Checked by
   sums; not yet with glasses. All three asked for by Pierre Zammit.
+- **Dead zone** (Settings, Head tracking, Advanced): how much of a still head's small movement is held back, from off to
+  100, which is the Still lock of earlier versions. Asked for by Pierre Zammit; not yet tried in glasses.
 - **Win+Shift+S on a floating screen**: Windows' still snipping overlay covered the glasses' display too, so the glasses
   showed a still picture; Pocket XR now hides that one part of it, and the Space stays live while you snip. Tried on a
   PC with two monitors (the hidden monitor live, the other still snipping); not yet with glasses.
@@ -105,9 +108,11 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
 - **Launcher** (Ctrl+Alt+Space), **Pocket mode** (Ctrl+Alt+K), a **game controller** as a remote.
 - **Quit and put the screens back** (Ctrl+Alt+Backspace): a way out that needs nothing on screen. This PC's screen,
   the displays and the glasses go back as they were. Unplugging the glasses does the same for the screens.
-- **Hand tracking** (Ctrl+Alt+H): a webcam that faces you makes an air trackpad (move your hand, pinch to click), and
-  glasses with a camera Windows can open aim a hand ray. Your palm to your face and a short pinch opens the launcher; a
-  held pinch recentres. It runs Google's MediaPipe hand models on the PC, with ONNX Runtime; the picture never leaves the PC.
+- **Hand tracking** (Ctrl+Alt+H): a webcam that faces you makes an air trackpad, and glasses with a camera Windows
+  can open aim a hand ray. The gestures are the same for both, as Pierre Zammit asked: pinch and let go clicks, pinch and
+  move scrolls, pinch and hold still for a moment then move drags, one palm closed and opened twice recentres, and both
+  palms closed and opened together open the launcher. A switch in Settings, Hands puts the older pinch and move to drag
+  back. Checked on test pictures of hands, not yet with a live camera. It runs Google's MediaPipe hand models on the PC, with ONNX Runtime; the picture never leaves the PC.
   Seen working: the air trackpad with a Logitech C920 webcam. Not yet tried: the hand ray and the glasses' cameras.
 - **Another computer in these glasses** (the menu and the control panel): another computer's desktop as one
   of the floating screens, streamed with Moonlight's protocol from Apollo, Sunshine or Pocket XR for Windows on that
@@ -145,7 +150,7 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
 - PC screens and the host use Moonlight's stream core, `native/moonlight` (moonlight-common-c, GPL-3.0), built into
   `moonlight-pxr.dll` with Zig's C compiler by `native/moonlight/build.ps1`.
 
-What is new in each version: [docs/release-notes-0.4.38.md](docs/release-notes-0.4.35.md) and the notes beside it.
+What is new in each version: [docs/release-notes-0.4.39.md](docs/release-notes-0.4.39.md) and the notes beside it.
 
 ## Build
 

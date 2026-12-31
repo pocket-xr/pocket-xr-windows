@@ -47,10 +47,10 @@ public static class HandChecks
         return result;
     }
 
-    private static HandInput HandFrame(double ratio, bool palm = false, double yaw = 5, double pitch = 2)
+    private static HandInput HandFrame(double ratio, bool fist = false, double yaw = 5, double pitch = 2)
     {
         var aim = new HandAngles(yaw, pitch);
-        return new HandInput(ratio: ratio, palmFacing: palm, aim: aim, motion: aim);
+        return new HandInput(ratio: ratio, fist: fist, aim: aim, motion: aim);
     }
 
     private static List<HandAngles> HandPresses(List<List<HandEvent>> events) =>
@@ -86,6 +86,8 @@ public static class HandChecks
         HandCalibrationChecks();
         HandPrimaryChecks();
         HandGestureChecks();
+        HandScrollChecks();
+        HandPalmGestureChecks();
         HandAirChecks();
     }
 
@@ -200,15 +202,10 @@ public static class HandChecks
         {
             HandPoints palmToCamera = HandMade(side: side, palm: true), backToCamera = HandMade(side: side, palm: false);
             Check.That(HandPalm.BackToCamera(backToCamera) && !HandPalm.BackToCamera(palmToCamera), $"hands: the back of a {side} hand to the camera");
-            Check.That(!HandPalm.TowardFace(palmToCamera, cameraFacesYou: true), $"hands: facing camera, {side} palm to it is a plain pinch");
-            Check.That(HandPalm.TowardFace(backToCamera, cameraFacesYou: true), $"hands: facing camera, {side} back of the hand to it is the palm pose");
-            Check.That(HandPalm.TowardFace(palmToCamera, cameraFacesYou: false), $"hands: glasses' camera, {side} palm to it is the palm pose");
-            Check.That(!HandPalm.TowardFace(backToCamera, cameraFacesYou: false), $"hands: glasses' camera, {side} back of the hand is a plain pinch");
         }
-        Check.That(!HandPalm.BackToCamera(edge) && !HandPalm.TowardFace(edge, cameraFacesYou: true), "hands: edge on is no palm pose for a facing camera");
+        Check.That(!HandPalm.BackToCamera(edge), "hands: edge on is not the back of the hand either");
         var unknownBack = HandMade(side: HandSide.Right, palm: false);
         unknownBack.Side = null;
-        Check.That(!HandPalm.TowardFace(unknownBack, cameraFacesYou: true), "hands: facing camera, a hand of unknown side never counts as the palm pose");
 
         // The model's side, on Google's MediaPipe test pictures (storage.googleapis.com/mediapipe-assets) run through this
         // app's own detector on 31 December 2026: the model's chance of a right hand, then the wrist and the index and
@@ -232,7 +229,6 @@ public static class HandChecks
                 string which = swap ? $"{pic.Name}, turned round" : pic.Name;
                 Check.That(hand.Side == (swap ? pic.Side.Other() : pic.Side), $"hands: {which} is the right side");
                 Check.That(HandPalm.FacesCamera(hand) == pic.Palm && HandPalm.BackToCamera(hand) == !pic.Palm, $"hands: {which} shows its {(pic.Palm ? "palm" : "back")}");
-                Check.That(HandPalm.TowardFace(hand, cameraFacesYou: true) == !pic.Palm, $"hands: {which}, a palm to a laptop's camera clicks and a back opens the launcher");
             }
         }
         Check.That(HandSideExt.FromModel(0.65, mirrored: false) == null && HandSideExt.FromModel(0.35, mirrored: true) == null, "hands: an unsure model gives no side");
@@ -441,17 +437,143 @@ public static class HandChecks
         Check.That(q.Choose(new[] { b, a }, timeMs: 200) == 0, "hands: after a reset the first listed hand takes the pointer");
     }
 
+    /// <summary>The gestures as up to 0.4.38, and still with "Scroll by pinching and moving" off: a pinch presses at once.</summary>
+    private static HandGestures Dragging() => new() { Scrolls = false };
+
+    private static void HandScrollChecks()
+    {
+        var rest = new HandAngles(yawDeg: 5, pitchDeg: 2);
+        List<HandInput?> Open(int n = 6) => Repeating(HandFrame(0.6), count: n);
+
+        // A quick pinch is a click where the pointer was, made when the fingers open, though the hand drifts.
+        var clickG = new HandGestures();
+        List<HandInput?> click = Open();
+        click.AddRange(new HandInput?[] { HandFrame(0.1), HandFrame(0.1, yaw: 6), HandFrame(0.1, yaw: 6.5), HandFrame(0.6, yaw: 6.5), HandFrame(0.6, yaw: 6.5) });
+        var clicked = HandRun(clickG, from: 0, click);
+        Check.That(Same(clicked[6], HandEvent.Aim(rest)), "hand gestures: a pinch holds the pointer and does not press yet");
+        Check.That(Same(clicked[10], HandEvent.Press(rest), HandEvent.Release), $"hand gestures: opened again it is a click at that spot (got {Show(clicked[10])})");
+        Check.That(!clicked.SelectMany(f => f).Any(e => e.Kind == HandEventKind.Scroll) && clickG.Phase == HandGesturesPhase.Idle, "hand gestures: a click scrolls nothing");
+
+        // Pinch and move: a scroll one way only, no button, the pointer still.
+        var scrollG = new HandGestures();
+        List<HandInput?> scroll = Open();
+        for (int i = 0; i <= 14; i++) scroll.Add(HandFrame(0.1, yaw: 5 + 0.05 * i, pitch: 2 + 0.5 * i));
+        scroll.AddRange(new HandInput?[] { HandFrame(0.6, yaw: 5.7, pitch: 9), HandFrame(0.6, yaw: 5.7, pitch: 9) });
+        var scrolled = HandRun(scrollG, from: 0, scroll);
+        var turns = scrolled.SelectMany(f => f).Where(e => e.Kind == HandEventKind.Scroll).ToList();
+        // It starts 250 ms after the pinch (8 frames, 4 degrees up); the 6 frames left move half a degree each.
+        Check.That(turns.Count == 6 && turns.All(e => e.Angles.YawDeg == 0 && Check.Near(e.Angles.PitchDeg, 0.5, 1e-9)), $"hand gestures: a pinch that moves up scrolls up and down only, without a jump (got {turns.Count})");
+        Check.That(HandPresses(scrolled).Count == 0 && HandCount(scrolled, HandEvent.Release) == 0, "hand gestures: a scroll never presses the button");
+        Check.That(scrolled.Skip(7).Take(16).All(f => f.All(e => e.Kind != HandEventKind.Aim)), "hand gestures: the pointer stays while it scrolls");
+        var acrossG = new HandGestures();
+        List<HandInput?> across = Open();
+        across.AddRange(new HandInput?[] { HandFrame(0.1), HandFrame(0.1, yaw: 12), HandFrame(0.1, yaw: 13, pitch: 2.4) });
+        Check.That(Same(HandRun(acrossG, from: 0, across)[8], HandEvent.Scroll(new HandAngles(1, 0))), "hand gestures: moved sideways at once it scrolls sideways");
+
+        // Held still for 600 ms it takes hold; then it drags and drops.
+        var dragG = new HandGestures();
+        List<HandInput?> drag = Open();
+        drag.AddRange(Repeating(HandFrame(0.1, yaw: 5.5), count: 19)); // to 600 ms after the pinch
+        for (int i = 1; i <= 8; i++) drag.Add(HandFrame(0.1, yaw: 5.5 + i));
+        drag.AddRange(new HandInput?[] { HandFrame(0.6, yaw: 13.5), HandFrame(0.6, yaw: 13.5) });
+        var dragged = HandRun(dragG, from: 0, drag);
+        int pressedAt = dragged.FindIndex(f => f.Any(e => e.Kind == HandEventKind.Press));
+        Check.That(pressedAt == 24 && Same(dragged[24], HandEvent.Press(rest)), $"hand gestures: held still 600 ms the button goes down where the pointer was (frame {pressedAt})");
+        Check.That(dragged.Skip(26).Take(6).All(f => f.Count == 1 && f[0].Kind == HandEventKind.Aim), "hand gestures: and moving then drags");
+        Check.That(HandLastAim(dragged[32]) is HandAngles end && end.YawDeg > 10 && dragged[^1][^1] == HandEvent.Release, "hand gestures: letting go drops it");
+        Check.That(!dragged.SelectMany(f => f).Any(e => e.Kind == HandEventKind.Scroll), "hand gestures: a drag does not scroll");
+
+        // Look and pinch: the hand scrolls, not the head; a head turned before the hold takes no hold of a scroll.
+        var lookG = new HandGestures();
+        HandInput Look(double ratio, double head, double hand) => new(ratio, false, HandAngles.Zero, new HandAngles(head, 0), new HandAngles(0, hand));
+        var look = new List<HandInput?> { Look(0.6, 0, 0), Look(0.1, 0, 0), Look(0.1, 8, 0), Look(0.1, 9, 7), Look(0.1, 12, 8) };
+        var looked = HandRun(lookG, from: 0, look);
+        Check.That(looked[2].Count == 0 && Same(looked[4], HandEvent.Scroll(new HandAngles(0, 1))), "hand gestures: with the head aiming, the hand is what scrolls");
+
+        // A closing hand is not a pinch, though its thumb meets the first finger, and nor is its opening.
+        foreach (bool scrolls in new[] { true, false })
+        {
+            var fistG = new HandGestures { Scrolls = scrolls };
+            List<HandInput?> fist = Open();
+            if (scrolls) fist.Add(HandFrame(0.2));
+            fist.AddRange(new HandInput?[] { HandFrame(0.2, fist: true), HandFrame(0.1, fist: true), HandFrame(0.1, fist: true) });
+            fist.AddRange(new HandInput?[] { HandFrame(0.1), HandFrame(0.2), HandFrame(0.3), HandFrame(0.6), HandFrame(0.6), HandFrame(0.6) });
+            var closed = HandRun(fistG, from: 0, fist);
+            Check.That(HandPresses(closed).Count == 0 && fistG.Phase == HandGesturesPhase.Idle, $"hand gestures: a hand closed and opened clicks nothing (scroll {scrolls})");
+            Check.That(HandPresses(HandRun(fistG, from: 2000, new HandInput?[] { HandFrame(0.1), HandFrame(0.6), HandFrame(0.6) })).Count == 1, "hand gestures: and the next pinch clicks");
+        }
+
+        // Lost while undecided, or while scrolling: nothing to let go of.
+        var lostG = new HandGestures();
+        List<HandInput?> lost = Open();
+        lost.Add(HandFrame(0.1));
+        lost.AddRange(Repeating(null, count: 20));
+        Check.That(HandRun(lostG, from: 0, lost).Skip(7).SelectMany(f => f).SequenceEqual(new[] { HandEvent.HandLost }), "hand gestures: a hand lost in a pinch presses nothing");
+
+        // The wheel: with the hand, in quarter notches, nothing lost between them.
+        var wheel = new HandWheel();
+        int up = 0;
+        for (int i = 0; i < 100; i++) up += wheel.Turn(new HandAngles(0, 0.1)).Up;
+        Check.That(up == -570, $"hands: 10 degrees up turn the wheel 570 of 580 units down, the rest kept (got {up})");
+        Check.That(new HandWheel().Turn(new HandAngles(1, 0)) == (0, 30) && new HandWheel().Turn(new HandAngles(0, 0.3)) == (0, 0), "hands: a hand to the left shows what is to the right; a little is saved up");
+    }
+
+    private static void HandPalmGestureChecks()
+    {
+        // The shapes, as the model read Google's pictures (HandShapes).
+        Check.That(HandShapes.Of(0.70, 0.69, 0.66, 0.74) == HandShape.Fist && HandShapes.Of(0.81, 0.70, 0.71, 0.85) == HandShape.Fist, "hands: a fist, and a thumb up, are closed");
+        Check.That(HandShapes.Of(1.13, 1.12, 1.09, 1.11) == HandShape.Open && HandShapes.Of(1.33, 1.43, 1.44, 1.40) == HandShape.Open, "hands: open hands are open");
+        Check.That(HandShapes.Of(0.92, 1.18, 1.31, 1.41) == HandShape.Other && HandShapes.Of(1.35, 0.66, 0.61, 0.74) == HandShape.Other, "hands: an okay sign (a pinch) and a pointing hand are neither");
+        var points = new Vec3[21];
+        for (int f = 0; f < 4; f++) { points[6 + 4 * f] = new Vec3(0, -0.1, 0); points[8 + 4 * f] = new Vec3(0, -0.05, 0.02); }
+        Check.That(HandShapes.Of(points) == HandShape.Fist && HandShapes.Of(new Vec3[3]) == HandShape.Other, "hands: the shape is read from the points, and is unknown without them");
+
+        const double Ms = 1000.0 / 15; // a laptop's rate
+        HandPoints Hand(char c, double x) => HandMade(x: x, side: x < 0.5 ? HandSide.Left : HandSide.Right, palm: c != 'b')
+            with { Shape = c is 'o' or 'b' ? HandShape.Open : c == 'f' ? HandShape.Fist : HandShape.Other };
+        // Each letter is a frame: o an open palm, b an open hand's back, f a fist, - on the way, . not in the picture.
+        List<(int Frame, HandEventKind Kind)> Run(string left, string right)
+        {
+            var palms = new HandPalms();
+            var got = new List<(int, HandEventKind)>();
+            for (int i = 0; i < Math.Max(left.Length, right.Length); i++)
+            {
+                var hands = new List<HandPoints>();
+                if (i < left.Length && left[i] != '.') hands.Add(Hand(left[i], 0.3));
+                if (i < right.Length && right[i] != '.') hands.Add(Hand(right[i], 0.7));
+                // The detector's order changes; the hands are told apart by their places.
+                if (i % 3 == 0) hands.Reverse();
+                if (palms.Update(hands, i * Ms) is HandEventKind kind) got.Add((i, kind));
+            }
+            return got;
+        }
+        const string Once = "ooooo-ff-oooo", Twice = "ooooo-ff-oo-ff-ooo";
+        Check.That(Run(Once, Once).SequenceEqual(new[] { (9, HandEventKind.ToggleLauncher) }), "palms: both closed and opened once toggle the launcher, once");
+        Check.That(Run(Twice, Twice).Count == 1, "palms: both closed twice toggle it once, not on and off again");
+        Check.That(Run("ooooo-ff-oooooo", "ooooo---ff-oooo").SequenceEqual(new[] { (11, HandEventKind.ToggleLauncher) }), "palms: a little apart is still together");
+        Check.That(Run("ooooo-ff-ooooooooooooooooooooooo", "ooooooooooooooooooooo-ff-ooooooo").Count == 0, "palms: one after the other is nothing");
+        Check.That(Run(Twice, "").SequenceEqual(new[] { (15, HandEventKind.Recentre) }) && Run("", Twice).Count == 1, "palms: one palm closed and opened twice recentres, either hand");
+        Check.That(Run(Once, "").Count == 0, "palms: once is nothing");
+        Check.That(Run(Twice, "ooooooooooooooooooooo").SequenceEqual(new[] { (15, HandEventKind.Recentre) }), "palms: the other hand resting open does not stop it");
+        Check.That(Run("ooooo-ff-oooooooooooooooooooooooooooooooooooooo-ff-ooo", "").Count == 0, "palms: twice, but too slowly, is nothing");
+        Check.That(Run("ooooo-ffffffffffffffffffff-ooooo-ff-ooo", "").Count == 0, "palms: a fist kept closed does not count");
+        Check.That(Run("bbbbb-ff-bbb-ff-bbb", "").Count == 0, "palms: the back of the hand to the camera does not count");
+        Check.That(Run("ooooo-ff-bo-ff-ooo", "").Count == 1, "palms: taken for the other hand for a frame as it opens, it still counts");
+        Check.That(Run("ooff-oo-ff-oo", "").Count == 0, "palms: a palm only just shown does not count");
+        Check.That(Run("ooooo-f.f-oo-ff-ooo", "").Count == 1, "palms: a dropped frame does no harm");
+    }
+
     private static void HandGestureChecks()
     {
         // Aiming: every frame of an open hand aims the pointer where the hand does.
-        var aimG = new HandGestures();
+        var aimG = Dragging();
         var aiming = HandRun(aimG, from: 0, new HandInput?[] { HandFrame(0.6), HandFrame(0.6, yaw: 6), HandFrame(0.62, yaw: 7) });
         Check.That(aiming.Select(frame => frame.Count).SequenceEqual(new[] { 1, 1, 1 }), "hand gestures: one aim a frame");
         Check.That(HandLastAim(aiming[2]) == new HandAngles(yawDeg: 7, pitchDeg: 2), "hand gestures: the aim is the hand's");
 
         // A tap: the fingers close while the hand drifts. The aim is locked where it was before they began to close,
         // the press lands there, and nothing moves until they open.
-        var tapG = new HandGestures();
+        var tapG = Dragging();
         List<HandInput?> frames = Repeating(HandFrame(0.6), count: 10);
         frames.AddRange(new HandInput?[] { HandFrame(0.40, yaw: 5.3, pitch: 1.8), HandFrame(0.20, yaw: 5.6, pitch: 1.6), HandFrame(0.10, yaw: 5.8, pitch: 1.5) });
         frames.AddRange(new HandInput?[] { HandFrame(0.10, yaw: 5.8, pitch: 1.5), HandFrame(0.50, yaw: 5.7, pitch: 1.5), HandFrame(0.60, yaw: 5.6, pitch: 1.6) });
@@ -472,7 +594,7 @@ public static class HandChecks
         Check.That(lastAfter.Distance(to: new HandAngles(yawDeg: 5.6, pitchDeg: 1.6)) < 0.02, "hand gestures: and it ends on the hand");
 
         // A drag: pinched, held 250 ms and moved 2 degrees. The pointer then follows the hand from the locked spot.
-        var dragG = new HandGestures();
+        var dragG = Dragging();
         List<HandInput?> drag = Repeating(HandFrame(0.6), count: 6);
         drag.Add(HandFrame(0.10)); // touching: pinched at once
         for (int i = 1; i <= 12; i++) drag.Add(HandFrame(0.10, yaw: 5 + 0.5 * (double)i));
@@ -488,49 +610,12 @@ public static class HandChecks
         Check.That(HandPresses(dragged).Count == 1 && HandCount(dragged, HandEvent.Release) == 1, "hand gestures: a drag is one press and one release");
 
         // A big move at once is a drag whatever the clock says.
-        var farG = new HandGestures();
+        var farG = Dragging();
         var far = HandRun(farG, from: 0, new HandInput?[] { HandFrame(0.6), HandFrame(0.6), HandFrame(0.1), HandFrame(0.1, yaw: 12) });
         Check.That(Same(far[3], HandEvent.Aim(rest)) && farG.Phase == HandGesturesPhase.Dragging, "hand gestures: 6 degrees at once is a drag");
 
-        // Palm, then a short pinch: the launcher, and never a click.
-        var palmG = new HandGestures();
-        List<HandInput?> palm = Repeating(HandFrame(0.6, palm: true), count: 8); // 233 ms facing
-        palm.AddRange(new HandInput?[] { HandFrame(0.1, palm: true), HandFrame(0.1, palm: true), HandFrame(0.6, palm: true), HandFrame(0.6, palm: true) });
-        var palmed = HandRun(palmG, from: 0, palm);
-        Check.That(palmG.Phase == HandGesturesPhase.Idle && HandCount(palmed, HandEvent.ToggleLauncher) == 1, "hand gestures: palm then a short pinch toggles the launcher");
-        Check.That(Same(palmed[11], HandEvent.ToggleLauncher), "hand gestures: the launcher toggles as the fingers open");
-        Check.That(HandPresses(palmed).Count == 0 && HandCount(palmed, HandEvent.Release) == 0, "hand gestures: a palm pinch never clicks");
-        Check.That(palmed[8].Count == 0 && palmed[9].Count == 0, "hand gestures: the pointer is held during a palm pinch");
-
-        // The same pinch held 650 ms: recentre, once, and no launcher on letting go.
-        var holdG = new HandGestures();
-        List<HandInput?> hold = Repeating(HandFrame(0.6, palm: true), count: 8);
-        hold.AddRange(Repeating(HandFrame(0.1, palm: true), count: 24)); // 800 ms
-        hold.AddRange(new HandInput?[] { HandFrame(0.6, palm: true), HandFrame(0.6, palm: true) });
-        var held = HandRun(holdG, from: 0, hold);
-        Check.That(HandCount(held, HandEvent.Recentre) == 1 && HandCount(held, HandEvent.ToggleLauncher) == 0, "hand gestures: a palm pinch held recentres and does not toggle the launcher");
-        int recentredAt = held.FindIndex(frame => frame.Contains(HandEvent.Recentre));
-        // Pinched at frame 8; 650 ms later is 19.5 frames on.
-        Check.That(recentredAt == 28, $"hand gestures: recentre comes at 650 ms (frame {recentredAt})");
-        Check.That(HandPresses(held).Count == 0, "hand gestures: a held palm pinch never clicks");
-
-        // A palm only just turned (under 200 ms) does not count: the pinch is a click.
-        var briefG = new HandGestures();
-        List<HandInput?> brief = Repeating(HandFrame(0.6), count: 6);
-        brief.AddRange(Repeating(HandFrame(0.6, palm: true), count: 4)); // 100 ms facing
-        brief.AddRange(new HandInput?[] { HandFrame(0.1, palm: true) });
-        var briefly = HandRun(briefG, from: 0, brief);
-        Check.That(HandPresses(briefly).Count == 1, "hand gestures: a palm turned for under 200 ms pinches as a click");
-        Check.That(!new HandGestures().PalmReady(timeMs: 0), "hand gestures: no palm, not ready");
-
-        // A hand that turns its palm away loses the palm's 200 ms.
-        var awayG = new HandGestures();
-        List<HandInput?> away = Repeating(HandFrame(0.6, palm: true), count: 8);
-        away.AddRange(new HandInput?[] { HandFrame(0.6, palm: false), HandFrame(0.6, palm: true), HandFrame(0.1, palm: true) });
-        Check.That(HandPresses(HandRun(awayG, from: 0, away)).Count == 1, "hand gestures: the palm's 200 ms start again after it turns away");
-
         // The hand lost while pinched: held through a short gap, let go at 500 ms, then quiet.
-        var lostG = new HandGestures();
+        var lostG = Dragging();
         var lost = new List<HandInput?> { HandFrame(0.6), HandFrame(0.6), HandFrame(0.1) };
         lost.AddRange(Repeating(null, count: 20));
         var gone = HandRun(lostG, from: 0, lost);
@@ -539,20 +624,20 @@ public static class HandChecks
         Check.That(Same(gone[17], HandEvent.Release, HandEvent.HandLost), $"hand gestures: a lost hand lets go at 500 ms (got {Show(gone[17])})");
         Check.That(Enumerable.Range(18, 5).All(n => gone[n].Count == 0), "hand gestures: and says so once");
         Check.That(lostG.Phase == HandGesturesPhase.Idle, "hand gestures: a lost hand starts afresh");
-        var backG = new HandGestures();
+        var backG = Dragging();
         var back = new List<HandInput?> { HandFrame(0.6), HandFrame(0.6), HandFrame(0.1) };
         back.AddRange(Repeating(null, count: 6)); // 200 ms gap
         back.AddRange(new HandInput?[] { HandFrame(0.1), HandFrame(0.6), HandFrame(0.6) });
         var returned = HandRun(backG, from: 0, back);
         Check.That(HandPresses(returned).Count == 1 && Same(returned[11], HandEvent.Release), "hand gestures: a pinch survives dropped frames and ends when the fingers open");
-        var idleG = new HandGestures();
+        var idleG = Dragging();
         var idle = new List<HandInput?> { HandFrame(0.6) };
         idle.AddRange(Repeating(null, count: 18));
         Check.That(HandRun(idleG, from: 0, idle).SelectMany(frame => frame).Where(ev => ev != HandEvent.Aim(rest)).SequenceEqual(new[] { HandEvent.HandLost }), "hand gestures: an open hand lost is lost without a release");
-        Check.That(new HandGestures().Update(null, timeMs: 5000).Count == 0, "hand gestures: no hand yet, nothing to do");
+        Check.That(Dragging().Update(null, timeMs: 5000).Count == 0, "hand gestures: no hand yet, nothing to do");
 
         // A lock that never becomes a pinch lets go when the fingers reopen, and the pointer glides on.
-        var abortG = new HandGestures();
+        var abortG = Dragging();
         List<HandInput?> abort = Repeating(HandFrame(0.6), count: 6);
         abort.AddRange(new HandInput?[] { HandFrame(0.40), HandFrame(0.40, yaw: 5.2), HandFrame(0.55, yaw: 5.4), HandFrame(0.6, yaw: 5.4) });
         var aborted = HandRun(abortG, from: 0, abort);
@@ -561,7 +646,7 @@ public static class HandChecks
         Check.That((HandLastAim(aborted[9]) ?? HandAngles.Zero).Distance(to: rest) < 0.4, "hand gestures: and the pointer starts again from the locked spot");
 
         // A hand that moves on half closed is aiming: the lock lets go after 250 ms and 2.5 degrees.
-        var moveG = new HandGestures();
+        var moveG = Dragging();
         List<HandInput?> move = Repeating(HandFrame(0.6), count: 6);
         move.Add(HandFrame(0.40));
         for (int i = 1; i <= 12; i++) move.Add(HandFrame(0.40, yaw: 5 + 0.5 * (double)i));
@@ -570,16 +655,16 @@ public static class HandChecks
         Check.That(Enumerable.Range(7, 7).All(n => movedOn[n].Count == 0) && movedOn[15].Count != 0, "hand gestures: after 250 ms, not before");
 
         // A resting half closed hand cannot hold the pointer for ever.
-        var restG = new HandGestures();
+        var restG = Dragging();
         List<HandInput?> resting = Repeating(HandFrame(0.6), count: 6);
         resting.AddRange(Repeating(HandFrame(0.40), count: 32)); // over 900 ms
         var rested = HandRun(restG, from: 0, resting);
         Check.That(restG.Phase == HandGesturesPhase.Idle && rested.Count > 0 && rested[^1].Count == 1, "hand gestures: a lock lets go after 900 ms");
 
         // When the head aims (look and pinch) the aim is always straight ahead and a drag is measured on the head.
-        var lookG = new HandGestures();
+        var lookG = Dragging();
         HandInput Look(double ratio, double head) =>
-            new HandInput(ratio: ratio, palmFacing: false, aim: HandAngles.Zero, motion: new HandAngles(yawDeg: head, pitchDeg: 0));
+            new HandInput(ratio: ratio, fist: false, aim: HandAngles.Zero, motion: new HandAngles(yawDeg: head, pitchDeg: 0));
         var looking = new List<HandInput?> { Look(0.6, head: 0), Look(0.6, head: 0), Look(0.1, head: 0) };
         for (int i = 1; i <= 10; i++) looking.Add(Look(0.1, head: (double)i));
         var looked = HandRun(lookG, from: 0, looking);
@@ -590,11 +675,11 @@ public static class HandChecks
             if (ev.Kind == HandEventKind.Aim) return ev.Angles == HandAngles.Zero;
             return true;
         }), "hand gestures: with the head aiming, every aim is straight ahead");
-        Check.That(!new HandGestures().HoldsPointer, "hand gestures: an idle hand does not hold the pointer");
+        Check.That(!Dragging().HoldsPointer, "hand gestures: an idle hand does not hold the pointer");
 
         // Started afresh with the fingers closed (a calibration's last pinch): nothing until they have opened, then
         // pinches count again.
-        var freshG = new HandGestures();
+        var freshG = Dragging();
         freshG.Reset(waitForOpen: true);
         List<HandInput?> fresh = Repeating(HandFrame(0.1), count: 6);
         var closedStill = HandRun(freshG, from: 0, fresh);

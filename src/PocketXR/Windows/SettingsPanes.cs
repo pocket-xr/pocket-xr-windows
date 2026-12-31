@@ -458,8 +458,9 @@ public static class SettingsPanes
             SettingsParts.ToggleRow(b, "Draw smoothing", "Evens out the head's movement from one frame to the next.",
                 () => store.S.DrawSmoothing, v => store.Update(s => s.DrawSmoothing = v)),
             Kit.Divider(),
-            SettingsParts.ToggleRow(b, "Still lock", "Holds the screens exactly still while your head is still.",
-                () => store.S.StillLock, v => store.Update(s => s.StillLock = v)),
+            SettingsParts.SliderRow(b, "Dead zone", () => store.S.DeadZone * 100, v => store.Update(s => s.DeadZone = v / 100),
+                (0, 100), 5, v => v < 0.5 ? "Off" : $"{Math.Round(v)}"),
+            Kit.Note("Holds the screens still while your head is nearly still. At 100 it is the Still lock of earlier versions. Lower lets smaller head movements through sooner, and Off holds nothing."),
             Kit.Divider(),
             SettingsParts.SliderRow(b, "Glasses display delay", () => store.S.DisplayDelayMs, v => store.Update(s => s.DisplayDelayMs = v),
                 SpaceSettings.DelayRange, 1, SettingsFormat.Milliseconds),
@@ -488,6 +489,7 @@ public static class SettingsPanes
     private static FrameworkElement DriftCard(SettingsStore store, AppState state, IAppActions actions, Binder b)
     {
         const string how = "Press Calibrate, take the glasses off and lay them on a table, still, for about 15 seconds. " +
+            "It counts down first, with a tick for the last three seconds. Two rising notes say it worked, one low note that it did not. " +
             "Best once they have been plugged in for five minutes, as their drift changes while they warm up. It is remembered for these glasses.";
         var button = new PxButton("Calibrate", null, ButtonKind.Glass, actions.CalibrateDrift);
         var row = new SettingsRow("Calibrate the glasses", how, button);

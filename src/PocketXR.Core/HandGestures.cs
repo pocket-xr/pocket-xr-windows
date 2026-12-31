@@ -4,9 +4,10 @@ using System.Collections.Generic;
 namespace PocketXR.Core;
 
 // What the hands mean, frame by frame and by the clock, with no camera in it so that the checks can run it:
-// which hand has the pointer, and the gestures (aim, press, drag, let go, the launcher, recentre). The behaviour
-// and the numbers are the Android app's (core/hands: HandGestureRecognizer, PinchLock), cut down to a first
-// version: a pinch is a press, moving is a drag, letting go lets go. There is no scroll gesture.
+// which hand has the pointer, and what its pinch does (aim, click, scroll, drag). The numbers are the Android app's
+// (core/hands: HandGestureRecognizer, PinchLock). A short pinch is a click, a pinch that moves scrolls, and a pinch
+// held still for a moment takes hold and then drags (Pierre Zammit's wishes, 31 December 2026, with the drag kept).
+// The launcher and recentre are whole hand gestures, in HandPalms.cs.
 
 /// <summary>
 /// Which of the hands in a frame has the pointer. The first hand seen keeps it until it has been out of the
@@ -84,27 +85,30 @@ public struct HandInput : IEquatable<HandInput>
 {
     /// <summary>Thumb tip to index tip over the hand's size (HandPoints.PinchRatio).</summary>
     public double Ratio;
-    /// <summary>The palm is turned to the camera (HandPalm.FacesCamera).</summary>
-    public bool PalmFacing;
+    /// <summary>The whole hand is closed (HandShape.Fist): its thumb meets the first finger, but that is no pinch.</summary>
+    public bool Fist;
     /// <summary>Where the pointer would be aimed now.</summary>
     public HandAngles Aim;
     /// <summary>What a drag is measured on: the aim itself when the hand aims, the head's turn when the head does.</summary>
     public HandAngles Motion;
+    /// <summary>What a scroll is measured on: always the hand itself.</summary>
+    public HandAngles Hand;
 
-    public HandInput(double ratio, bool palmFacing, HandAngles aim, HandAngles motion)
+    public HandInput(double ratio, bool fist, HandAngles aim, HandAngles motion, HandAngles? hand = null)
     {
         Ratio = ratio;
-        PalmFacing = palmFacing;
+        Fist = fist;
         Aim = aim;
         Motion = motion;
+        Hand = hand ?? motion;
     }
 
     public static bool operator ==(HandInput a, HandInput b) =>
-        a.Ratio == b.Ratio && a.PalmFacing == b.PalmFacing && a.Aim == b.Aim && a.Motion == b.Motion;
+        a.Ratio == b.Ratio && a.Fist == b.Fist && a.Aim == b.Aim && a.Motion == b.Motion && a.Hand == b.Hand;
     public static bool operator !=(HandInput a, HandInput b) => !(a == b);
     public readonly bool Equals(HandInput other) => this == other;
     public override readonly bool Equals(object? obj) => obj is HandInput i && this == i;
-    public override readonly int GetHashCode() => HashCode.Combine(Ratio, PalmFacing, Aim, Motion);
+    public override readonly int GetHashCode() => HashCode.Combine(Ratio, Fist, Aim, Motion, Hand);
 }
 
 /// <summary>Which HandEvent it is.</summary>
@@ -116,9 +120,11 @@ public enum HandEventKind
     Press,
     /// <summary>Let the button go.</summary>
     Release,
-    /// <summary>A short pinch with the palm turned to the camera.</summary>
+    /// <summary>The hand moved this much since the last frame while scrolling; one of the two angles is always 0.</summary>
+    Scroll,
+    /// <summary>Both palms closed and opened (HandPalms).</summary>
     ToggleLauncher,
-    /// <summary>That pinch held.</summary>
+    /// <summary>One palm closed and opened twice (HandPalms).</summary>
     Recentre,
     /// <summary>The hand has been gone long enough to start afresh (after a `release` if it was pressing).</summary>
     HandLost,
@@ -128,7 +134,7 @@ public enum HandEventKind
 public readonly struct HandEvent : IEquatable<HandEvent>
 {
     public HandEventKind Kind { get; }
-    /// <summary>Where, for Aim and Press; zero for the others.</summary>
+    /// <summary>Where, for Aim and Press; how far, for Scroll; zero for the others.</summary>
     public HandAngles Angles { get; }
 
     private HandEvent(HandEventKind kind, HandAngles angles)
@@ -143,10 +149,8 @@ public readonly struct HandEvent : IEquatable<HandEvent>
     public static HandEvent Press(HandAngles angles) => new(HandEventKind.Press, angles);
     /// <summary>Let the button go.</summary>
     public static readonly HandEvent Release = new(HandEventKind.Release, HandAngles.Zero);
-    /// <summary>A short pinch with the palm turned to the camera.</summary>
-    public static readonly HandEvent ToggleLauncher = new(HandEventKind.ToggleLauncher, HandAngles.Zero);
-    /// <summary>That pinch held.</summary>
-    public static readonly HandEvent Recentre = new(HandEventKind.Recentre, HandAngles.Zero);
+    /// <summary>The hand moved this much since the last frame while scrolling.</summary>
+    public static HandEvent Scroll(HandAngles moved) => new(HandEventKind.Scroll, moved);
     /// <summary>The hand has been gone long enough to start afresh (after a `release` if it was pressing).</summary>
     public static readonly HandEvent HandLost = new(HandEventKind.HandLost, HandAngles.Zero);
 
@@ -160,6 +164,7 @@ public readonly struct HandEvent : IEquatable<HandEvent>
         HandEventKind.Aim => $"aim{Angles}",
         HandEventKind.Press => $"press{Angles}",
         HandEventKind.Release => "release",
+        HandEventKind.Scroll => $"scroll{Angles}",
         HandEventKind.ToggleLauncher => "toggleLauncher",
         HandEventKind.Recentre => "recentre",
         _ => "handLost",
@@ -173,10 +178,9 @@ public sealed record HandGestureSettings
     public double EnterRatio { get; init; } = 0.25;
     public double ExitRatio { get; init; } = 0.42;
     public double FastEnterRatio { get; init; } = 0.15;
-    /// <summary>The palm must have faced the camera this long before a pinch counts as a palm pinch (PALM_MENU_MS).</summary>
-    public double PalmMs { get; init; } = 200.0;
-    /// <summary>A palm pinch held this long recentres; let go sooner and it toggles the launcher.</summary>
-    public double RecentreHoldMs { get; init; } = 650.0;
+    /// <summary>A pinch kept still this long presses the button and keeps it down, to drag with. A touch screen's long
+    /// press is about as long. Shorter, it is a click when the fingers open; moved before that, it scrolls.</summary>
+    public double HoldMs { get; init; } = 600.0;
     /// <summary>
     /// The aim locks when the fingers start to close: the ratio is below 0.45 and fell 0.08 within 100 ms
     /// (PinchLockSettings onsetRatio, onsetDrop, closingWindowMs).
@@ -203,7 +207,7 @@ public sealed record HandGestureSettings
     public double LockMoveAfterMs { get; init; } = 250.0;
     /// <summary>
     /// While pinched the pointer does not move until the hand has gone 2 degrees from where it pressed and the
-    /// pinch has lasted 250 ms, or 6 degrees at once: then it is a drag (dragStartDeg 0.5.11, dragMinMs, dragFarDeg).
+    /// pinch has lasted 250 ms, or 6 degrees at once: then it is a scroll, or a drag when the button is down (dragStartDeg 0.5.11, dragMinMs, dragFarDeg).
     /// </summary>
     public double DragStartDeg { get; init; } = 2.0;
     public double DragMinMs { get; init; } = 250.0;
@@ -226,12 +230,14 @@ public enum HandGesturesPhase
     Idle,
     /// <summary>The fingers are closing: the pointer is held still for the click that may come.</summary>
     Locked,
-    /// <summary>Pinched, the pointer still held where it was locked.</summary>
+    /// <summary>Pinched, and not yet known what for: a click, a scroll or a drag. The button is up.</summary>
+    Pinched,
+    /// <summary>Pinched and moved: the wheel turns with the hand and the pointer stays where it was locked.</summary>
+    Scrolling,
+    /// <summary>The button is down, the pointer still held where it was locked.</summary>
     Pressed,
-    /// <summary>Pinched and moved: the pointer follows the hand with the button down.</summary>
+    /// <summary>Pinched and moved with the button down: the pointer follows the hand.</summary>
     Dragging,
-    /// <summary>Pinched with the palm turned to the camera: the launcher or recentre, never a click.</summary>
-    PalmPinch,
 }
 
 /// <summary>
@@ -246,14 +252,16 @@ public sealed class HandGestures
     /// <summary>The last 300 ms: when, how closed, and where the pointer was shown.</summary>
     private readonly List<(double T, double Ratio, HandAngles Shown)> history = new();
     private double? lastSeenMs;
-    private double? palmSinceMs;
     private HandAngles lockPoint = HandAngles.Zero;
     private HandAngles lockMotion = HandAngles.Zero;
     private double lockSinceMs = 0.0;
     private double lockMin = 0.0;
     private double pressSinceMs = 0.0;
     private HandAngles pressMotion = HandAngles.Zero;
-    private bool palmFired = false;
+    /// <summary>A scroll: where the hand was last, and whether it goes up and down (or sideways). One or the other for
+    /// the whole pinch, so a page does not wander.</summary>
+    private HandAngles scrollAt = HandAngles.Zero;
+    private bool scrollUpDown = true;
     /// <summary>Added to the aim: what keeps a drag from jumping when it starts, and what then glides away.</summary>
     private HandAngles offset = HandAngles.Zero;
     /// <summary>
@@ -262,42 +270,49 @@ public sealed class HandGestures
     /// </summary>
     private bool waitingForOpen = false;
 
+    /// <summary>
+    /// True: a pinch that moves scrolls, and one held still first drags. False, as it was up to 0.4.38: the button
+    /// goes down with the pinch and moving drags.
+    /// </summary>
+    public bool Scrolls { get; set; } = true;
+
     public HandGestures(HandGestureSettings? settings = null)
     {
         Settings = settings ?? new HandGestureSettings();
         pinch = new HandPinchDetector(Settings.EnterRatio, Settings.ExitRatio, Settings.FastEnterRatio);
     }
 
-    /// <summary>True while the pointer is being held still (a lock, a press that is not yet a drag, a palm pinch).</summary>
-    public bool HoldsPointer =>
-        Phase == HandGesturesPhase.Locked || Phase == HandGesturesPhase.Pressed || Phase == HandGesturesPhase.PalmPinch;
+    /// <summary>True while the pointer is being held still (a lock, a pinch or a press that has not moved, a scroll).</summary>
+    public bool HoldsPointer => Phase is HandGesturesPhase.Locked or HandGesturesPhase.Pinched or HandGesturesPhase.Pressed
+        or HandGesturesPhase.Scrolling;
 
-    /// <summary>The palm has faced the camera long enough that a pinch now would be a palm pinch.</summary>
-    public bool PalmReady(double timeMs)
-    {
-        if (palmSinceMs is not double since) return false;
-        return timeMs - since >= Settings.PalmMs;
-    }
+    /// <summary>True from the fingers meeting to their opening.</summary>
+    public bool IsPinched => Phase is HandGesturesPhase.Pinched or HandGesturesPhase.Pressed or HandGesturesPhase.Dragging
+        or HandGesturesPhase.Scrolling;
 
     public List<HandEvent> Update(HandInput? given, double timeMs)
     {
         double t = timeMs;
         if (given is not HandInput input) return Gone(t);
         HandGestureSettings s = Settings;
+        if (input.Fist && !(Phase is HandGesturesPhase.Pressed or HandGesturesPhase.Dragging or HandGesturesPhase.Scrolling))
+        {
+            // A hand closing brings the thumb to the first finger on its way: whatever that began is forgotten, and
+            // nothing counts until the fingers have opened.
+            if (Phase is HandGesturesPhase.Locked or HandGesturesPhase.Pinched)
+            {
+                Phase = HandGesturesPhase.Idle;
+                offset = lockPoint - input.Aim;
+            }
+            pinch.Reset();
+            waitingForOpen = true;
+        }
         if (waitingForOpen)
         {
             if (input.Ratio > s.ExitRatio) waitingForOpen = false; else input.Ratio = 1;
         }
         double dt = lastSeenMs is double last ? Math.Max(t - last, 0) : 0;
         lastSeenMs = t;
-        if (input.PalmFacing)
-        {
-            if (palmSinceMs == null) palmSinceMs = t;
-        }
-        else
-        {
-            palmSinceMs = null;
-        }
         double recentMax = input.Ratio;
         bool anyRecent = false;
         foreach (var h in history)
@@ -306,7 +321,6 @@ public sealed class HandGestures
             if (!anyRecent || h.Ratio > recentMax) recentMax = h.Ratio;
             anyRecent = true;
         }
-        bool wasPalmReady = PalmReady(t);
         bool pinched = pinch.Update(input.Ratio);
         var events = new List<HandEvent>();
         HandAngles shown = input.Aim + offset;
@@ -317,23 +331,14 @@ public sealed class HandGestures
             case HandGesturesPhase.Locked:
                 if (pinched)
                 {
-                    if (wasPalmReady)
-                    {
-                        Phase = HandGesturesPhase.PalmPinch;
-                        palmFired = false;
-                        pressSinceMs = t;
-                        shown = history.Count > 0 ? history[^1].Shown : shown;
-                    }
-                    else
-                    {
-                        if (Phase != HandGesturesPhase.Locked) lockPoint = SelectPoint(t, shown);
-                        Phase = HandGesturesPhase.Pressed;
-                        pressSinceMs = t;
-                        pressMotion = input.Motion;
-                        shown = lockPoint;
-                        events.Add(HandEvent.Aim(lockPoint));
-                        events.Add(HandEvent.Press(lockPoint));
-                    }
+                    if (Phase != HandGesturesPhase.Locked) lockPoint = SelectPoint(t, shown);
+                    pressSinceMs = t;
+                    pressMotion = input.Motion;
+                    scrollAt = input.Hand;
+                    shown = lockPoint;
+                    events.Add(HandEvent.Aim(lockPoint));
+                    Phase = Scrolls ? HandGesturesPhase.Pinched : HandGesturesPhase.Pressed;
+                    if (!Scrolls) events.Add(HandEvent.Press(lockPoint));
                 }
                 else if (Phase == HandGesturesPhase.Locked)
                 {
@@ -367,6 +372,54 @@ public sealed class HandGestures
                 }
                 break;
 
+            case HandGesturesPhase.Pinched:
+                shown = lockPoint;
+                if (!pinched)
+                {
+                    // Opened again without moving: a click, where the pointer was before the fingers closed.
+                    Phase = HandGesturesPhase.Idle;
+                    offset = lockPoint - input.Aim;
+                    events.Add(HandEvent.Press(lockPoint));
+                    events.Add(HandEvent.Release);
+                }
+                else
+                {
+                    double moved = input.Hand.Distance(scrollAt);
+                    double held = t - pressSinceMs;
+                    if ((moved >= s.DragStartDeg && held >= s.DragMinMs) || moved >= s.DragFarDeg)
+                    {
+                        // What was moved so far only says which way: the page does not jump by it.
+                        HandAngles way = input.Hand - scrollAt;
+                        scrollUpDown = Math.Abs(way.PitchDeg) >= Math.Abs(way.YawDeg);
+                        scrollAt = input.Hand;
+                        Phase = HandGesturesPhase.Scrolling;
+                    }
+                    else if (held >= s.HoldMs)
+                    {
+                        // Held still: take hold. A drag is measured from here.
+                        Phase = HandGesturesPhase.Pressed;
+                        pressMotion = input.Motion;
+                        events.Add(HandEvent.Press(lockPoint));
+                    }
+                }
+                break;
+
+            case HandGesturesPhase.Scrolling:
+                shown = lockPoint;
+                if (!pinched)
+                {
+                    Phase = HandGesturesPhase.Idle;
+                    offset = lockPoint - input.Aim;
+                }
+                else
+                {
+                    HandAngles step = input.Hand - scrollAt;
+                    scrollAt = input.Hand;
+                    step = scrollUpDown ? new HandAngles(0, step.PitchDeg) : new HandAngles(step.YawDeg, 0);
+                    if (step != HandAngles.Zero) events.Add(HandEvent.Scroll(step));
+                }
+                break;
+
             case HandGesturesPhase.Pressed:
                 if (!pinched)
                 {
@@ -397,21 +450,6 @@ public sealed class HandGestures
                 {
                     Phase = HandGesturesPhase.Idle;
                     events.Add(HandEvent.Release);
-                }
-                break;
-
-            case HandGesturesPhase.PalmPinch:
-                shown = history.Count > 0 ? history[^1].Shown : shown;
-                if (!pinched)
-                {
-                    if (!palmFired) events.Add(HandEvent.ToggleLauncher);
-                    Phase = HandGesturesPhase.Idle;
-                    offset = shown - input.Aim;
-                }
-                else if (!palmFired && t - pressSinceMs >= s.RecentreHoldMs)
-                {
-                    palmFired = true;
-                    events.Add(HandEvent.Recentre);
                 }
                 break;
         }
@@ -460,8 +498,39 @@ public sealed class HandGestures
         pinch.Reset();
         history.Clear();
         lastSeenMs = null;
-        palmSinceMs = null;
-        palmFired = false;
         offset = HandAngles.Zero;
+    }
+}
+
+/// <summary>
+/// A scrolling hand's movement as turns of the mouse wheel, in Windows' units (120 a notch). The page goes with the
+/// hand, as on a touch screen: hand up, page up.
+/// </summary>
+public sealed class HandWheel
+{
+    /// <summary>
+    /// Wheel units a degree. A notch moves most apps about 100 pixels, and a 1080p screen 22.5 degrees high has 48 a
+    /// degree, so 58 a degree keeps the page about under the hand.
+    /// </summary>
+    public const double UnitsPerDeg = 58;
+    /// <summary>Sent in quarter notches: smooth where an app takes them, and few enough not to flood one.</summary>
+    public const int Step = 30;
+    private double up, right;
+
+    /// <summary>The turns to send now: [Up] positive scrolls towards the top, [Right] positive towards the right.</summary>
+    public (int Up, int Right) Turn(HandAngles moved)
+    {
+        up -= moved.PitchDeg * UnitsPerDeg;
+        right += moved.YawDeg * UnitsPerDeg;
+        return (Take(ref up), Take(ref right));
+    }
+
+    public void Reset() => up = right = 0;
+
+    private static int Take(ref double sum)
+    {
+        int whole = (int)(sum / Step) * Step;
+        sum -= whole;
+        return whole;
     }
 }

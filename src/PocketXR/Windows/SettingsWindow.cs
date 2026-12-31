@@ -72,7 +72,7 @@ public static class SettingsPaneExt
 public static class SettingsGlyph
 {
     public const string Brightness = "", Edit = "", Document = "", Send = "", Info = "",
-        SaveFile = "", OpenFile = "";
+        Search = "\uE721", SaveFile = "", OpenFile = "";
 }
 
 /// <summary>Which pane is showing.</summary>
@@ -85,8 +85,36 @@ public sealed class SettingsNavigation
 
     public void Go(SettingsPane pane)
     {
-        if (pane == Pane) return;
+        if (pane == Pane && Query.Length == 0) return;
         Pane = pane;
+        Query = "";
+        Sought = null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>What is typed in the search box; empty when a pane shows.</summary>
+    public string Query { get; private set; } = "";
+    /// <summary>The setting the pane was opened for, from the search; null when it was only opened.</summary>
+    public SettingsEntry? Sought { get; private set; }
+
+    /// <summary>Set by the box and the results: puts the keyboard in the box, opens the first result, or puts the
+    /// keyboard on it. Null while there is none.</summary>
+    public Action? FocusSearch, OpenFirst, FocusFirst;
+
+    public void Search(string query)
+    {
+        if (query == Query) return;
+        Query = query;
+        Sought = null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Opens [pane] at the setting the search found.</summary>
+    public void Go(SettingsPane pane, SettingsEntry entry)
+    {
+        Pane = pane;
+        Query = "";
+        Sought = entry;
         Changed?.Invoke();
     }
 }
@@ -123,6 +151,13 @@ public static class SettingsWindow
         };
         store.Changed += (_, _) => binder.Sync();
         state.Changed += binder.Sync;
+        // Not a preview: keys being chosen for a shortcut are taken before they get here.
+        w.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.F || Keyboard.Modifiers != ModifierKeys.Control) return;
+            navigation.FocusSearch?.Invoke();
+            e.Handled = true;
+        };
         return w;
     }
 
@@ -147,11 +182,24 @@ public static class SettingsWindow
         Grid.SetColumn(host, 2);
         root.Children.Add(host);
         var paneBinder = new Binder();
+        // What the search can find, read when a search begins and let go when it ends, so it is always as things are now.
+        List<SettingsFinder.Place>? places = null;
         void ShowPane()
         {
             paneBinder = new Binder();
+            navigation.OpenFirst = navigation.FocusFirst = null;
+            if (navigation.Query.Trim().Length > 0)
+            {
+                bool first = places == null;
+                places ??= SettingsFinder.All(store, state, actions);
+                host.Child = Scaffold("Search", $"Settings that fit \u201c{navigation.Query.Trim()}\u201d.", SettingsFinder.Results(places, navigation), arrive: first);
+                return;
+            }
+            places = null;
             SettingsPane pane = navigation.Pane;
-            host.Child = Scaffold(pane, SettingsPanes.Build(pane, store, state, actions, paneBinder, show));
+            List<FrameworkElement> cards = SettingsPanes.Build(pane, store, state, actions, paneBinder, show).ToList();
+            host.Child = Scaffold(pane.Title(), pane.Subtitle(), cards);
+            if (navigation.Sought is SettingsEntry sought) SettingsFinder.Reveal(pane, cards, sought);
         }
         ShowPane();
         navigation.Changed += ShowPane;
@@ -177,6 +225,9 @@ public static class SettingsWindow
         var column = new DockPanel { Margin = new Thickness(10, 18, 10, 12) };
         DockPanel.SetDock(name, Dock.Top);
         column.Children.Add(name);
+        FrameworkElement search = SettingsFinder.Box(navigation);
+        DockPanel.SetDock(search, Dock.Top);
+        column.Children.Add(search);
         DockPanel.SetDock(status, Dock.Bottom);
         column.Children.Add(status);
         column.Children.Add(list);
@@ -334,23 +385,24 @@ public static class SettingsWindow
     // MARK: a pane's frame
 
     /// <summary>A pane's frame: its large title, a line under it, then its cards, scrolling when the window is short.</summary>
-    private static FrameworkElement Scaffold(SettingsPane pane, IEnumerable<FrameworkElement> cards)
+    private static FrameworkElement Scaffold(string heading, string line, IEnumerable<FrameworkElement> cards,
+        bool arrive = true)
     {
-        TextBlock title = Kit.Title(pane.Title());
+        TextBlock title = Kit.Title(heading);
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
-        TextBlock subtitle = Kit.Text(pane.Subtitle(), Theme.LineSize, Theme.Ink2);
+        TextBlock subtitle = Kit.Text(line, Theme.LineSize, Theme.Ink2);
         subtitle.Margin = new Thickness(0, 4, 0, 0);
         var header = new StackPanel { Margin = new Thickness(4, 0, 4, 0) };
         header.Children.Add(title);
         header.Children.Add(subtitle);
 
         var column = new StackPanel();
-        column.Children.Add(Theme.Arrive(header, 0));
+        column.Children.Add(arrive ? Theme.Arrive(header, 0) : header);
         int order = 1;
         foreach (FrameworkElement card in cards)
         {
             card.Margin = new Thickness(0, CardGap, 0, 0);
-            column.Children.Add(Theme.Arrive(card, order));
+            column.Children.Add(arrive ? Theme.Arrive(card, order) : card);
             order += 1;
         }
 
@@ -377,11 +429,13 @@ public static class SettingsWindow
     public static void Pictures(string folder)
     {
         void One(string name, SettingsPane pane, SettingsStore store, AppState state, SettingsShow? show = null,
-            double width = DefaultWidth, double height = DefaultHeight)
+            double width = DefaultWidth, double height = DefaultHeight, string? query = null)
         {
             var binder = new Binder();
             PictureHeight = height;
-            FrameworkElement root = Root(store, state, new NoActions(), binder, new SettingsNavigation(pane), show);
+            var navigation = new SettingsNavigation(pane);
+            if (query != null) navigation.Search(query);
+            FrameworkElement root = Root(store, state, new NoActions(), binder, navigation, show);
             root.MinHeight = height - PxWindow.Strip;
             UiRender.WindowPng(Path.Combine(folder, name), "Pocket XR", root, width);
         }
@@ -463,6 +517,10 @@ public static class SettingsWindow
         One("settings-13b-shortcuts-taken.png", SettingsPane.Shortcuts, store, taken, null, DefaultWidth, 1400);
         One("settings-14-help.png", SettingsPane.Help, store, aura);
         One("settings-15-help-reset.png", SettingsPane.Help, store, aura, new SettingsShow { ConfirmReset = true });
+
+        // The search: what a tester could not remember the place of, and a word that is nowhere.
+        One("settings-15b-search.png", SettingsPane.Space, store, aura, query: "calib");
+        One("settings-15c-search-nothing.png", SettingsPane.Space, store, aura, query: "zebra");
 
         // The window at its smallest, where rows are tightest.
         One("settings-16-space-smallest.png", SettingsPane.Space, store, aura, null, SmallestWidth, SmallestHeight);

@@ -753,6 +753,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     /// <summary>A calibration asked for: when measuring starts, and when it gives up.</summary>
     private (double From, double Until)? calibration;
     private bool calibrationMeasuring;
+    /// <summary>The seconds last shown on the countdown to it.</summary>
+    private int calibrationCount;
     /// <summary>Time to take the glasses off and lay them down (the button may only be seen in the glasses), and how
     /// long it goes on trying for four still seconds after that.</summary>
     private const double LayDownS = 8, CalibrateTryS = 30;
@@ -765,15 +767,32 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         calibration = (Now + LayDownS, Now + LayDownS + CalibrateTryS);
         calibrationMeasuring = false;
         State.Calibrating = true;
-        State.CalibrationNote = "Lay the glasses down now, somewhere they can't move.";
+        calibrationCount = 0;
         Log.P("drift: calibration asked for");
+        CountDown(calibration.Value.From);
+    }
+
+    /// <summary>Shows the seconds left to lay the glasses down, with a tick for each of the last three: whoever has no
+    /// other screen can only hear it by then.</summary>
+    private void CountDown(double from)
+    {
+        int left = Tones.SecondsLeft(from, Now);
+        if (left == calibrationCount || left == 0) return;
+        calibrationCount = left;
+        State.CalibrationNote = $"Lay the glasses down now, somewhere they can't move. Measuring in {left}.";
+        if (left <= 3) Chime.Play(Tones.Tick);
         State.Notify();
     }
 
     /// <summary>Moves a calibration on (from Tick): waits, measures, and measures again if the glasses moved.</summary>
     private void CalibrateStep()
     {
-        if (calibration is not (double from, double until) || fusion is not HeadFusion f || zeroKey == null || Now < from) return;
+        if (calibration is not (double from, double until) || fusion is not HeadFusion f || zeroKey == null) return;
+        if (Now < from)
+        {
+            CountDown(from);
+            return;
+        }
         if (!calibrationMeasuring)
         {
             calibrationMeasuring = true;
@@ -788,6 +807,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             {
                 bool kept = GyroZeroFile.Save(zeroKey, done.Mean, GyroZeroFile.DefaultPath);
                 if (!kept) Log.P("drift: the zero could not be saved; it is used until Pocket XR closes");
+                Chime.Play(Tones.Worked);
                 EndCalibration($"Calibrated at {DateTime.Now:t}{(kept ? "" : ", for this session only")}.");
                 return;
             }
@@ -796,6 +816,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         if (Now >= until)
         {
             Log.P("drift: calibration given up");
+            Chime.Play(Tones.Failed);
             EndCalibration(State.TrackingOn ? "The glasses kept moving, so nothing was changed. Try again on a firm table."
                 : "No head tracking reports came, so nothing was changed.");
         }
@@ -861,6 +882,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         fusion = null;
         headPose = null;
         zeroKey = null;
+        if (calibration != null) Chime.Play(Tones.Failed);
         EndCalibration(calibration != null ? "The glasses disconnected, so nothing was changed." : null);
         State.TrackingOn = false;
         State.ImuHz = 0;
@@ -1920,6 +1942,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     }
 
     public void PointerButton(bool down) => Pointer.Button(down);
+    public void PointerWheel(int up, int right) => Pointer.Wheel(up, right);
 
     public DisplayInfo? FloatingScreen(int index) => index >= 0 && index < Shown.Count ? Shown[index] : null;
 

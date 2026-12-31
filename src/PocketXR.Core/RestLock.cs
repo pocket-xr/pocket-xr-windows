@@ -36,7 +36,13 @@ public sealed class RestLock
     public readonly double BandTauS;
 
     /// <summary>Off: every pose passes as it is.</summary>
-    public bool Enabled = true;
+    public bool Enabled => Amount > 0;
+
+    /// <summary>
+    /// The dead zone (Pierre Zammit's wish, 31 December 2026), 0 to 1: every limit below is this share of its own. 1 is
+    /// the lock as it always was; less holds only a stiller head, lets go sooner and stays closer behind it; 0 is off.
+    /// </summary>
+    public double Amount = 1;
 
     public bool Locked { get; private set; }
     /// <summary>The head's slow rate now, deg/s.</summary>
@@ -121,7 +127,7 @@ public sealed class RestLock
         if (Locked && held is Quat h)
         {
             double dev = HeadMath.AngleDeg(h, q);
-            if (SpeedDegS > ReleaseDegS || dev > MaxDevDeg)
+            if (SpeedDegS > ReleaseDegS * Amount || dev > MaxDevDeg * Amount)
             {
                 Locked = false;
                 held = null;
@@ -138,15 +144,16 @@ public sealed class RestLock
                 Quat kept = h;
                 Quat lead = HeadMath.TurnedBy(mid, v2, BandTauS);
                 double midDev = HeadMath.AngleDeg(h, lead);
-                if (midDev > BandDeg)
+                double bandDeg = BandDeg * Amount, followDevDeg = FollowDevDeg * Amount;
+                if (midDev > bandDeg)
                 {
-                    kept = HeadMath.Slerp(h, lead, (midDev - BandDeg) / midDev);
+                    kept = HeadMath.Slerp(h, lead, (midDev - bandDeg) / midDev);
                     held = kept;
                 }
                 double drift = HeadMath.AngleDeg(kept, slow);
-                if (drift > FollowDevDeg && dt > 0)
+                if (drift > followDevDeg && dt > 0)
                 {
-                    double stepDeg = HeadMath.Min(FollowDegS * dt, drift - FollowDevDeg);
+                    double stepDeg = HeadMath.Min(FollowDegS * dt, drift - followDevDeg);
                     kept = HeadMath.Slerp(kept, slow, stepDeg / drift);
                     held = kept;
                 }
@@ -178,7 +185,7 @@ public sealed class RestLock
             correction = Quat.Identity;
             hasCorrection = false;
         }
-        if (SpeedDegS < EnterDegS && releaseOffset == null)
+        if (SpeedDegS < EnterDegS * Amount && releaseOffset == null)
         {
             if (calmSince is double since)
             {

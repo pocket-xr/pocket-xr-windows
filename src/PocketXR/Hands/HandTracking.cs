@@ -15,7 +15,7 @@ namespace PocketXR.Hands;
 
 // Hand tracking: a camera sees the hands, and either a ray from the glasses' camera through a steady point on the
 // knuckles aims the pointer, or (with a camera that faces the person) the hand moves the pointer as on a trackpad in
-// the air; a pinch clicks. This file joins the parts: the camera and detector (HandCamera.cs, HandDetector.cs), the
+// the air; a short pinch clicks, a pinch that moves scrolls and one held still first drags. This file joins the parts: the camera and detector (HandCamera.cs, HandDetector.cs), the
 // logic (PocketXR.Core/Hand*.cs), the app's actions, the settings (Windows/SettingsHands.cs) and the calibration
 // (Windows/HandCalibrationWindow.cs). The same as HandTracking.swift on the Mac.
 
@@ -27,6 +27,8 @@ public interface IHandsHost
     /// <summary>Puts the pointer at shares of the floating screen looked at (or the one it is on).</summary>
     bool PlacePointer(double u, double v);
     void PointerButton(bool down);
+    /// <summary>Turns the mouse wheel where the pointer is, 120 a notch.</summary>
+    void PointerWheel(int up, int right);
     void ToggleLauncher();
     void Recentre();
     /// <summary>The floating screen with this index, as Windows has it; null when there is none.</summary>
@@ -130,13 +132,15 @@ public sealed class HandTracking
     private readonly HandAnchor anchor = new();
     private readonly HandRayFilter filter = new();
     private readonly HandGestures gestures = new();
+    private readonly HandPalms palms = new();
+    private readonly HandWheel wheel = new();
     private bool buttonDown;
-    /// <summary>For the log, so a tester's file shows what became of a pinch: the hand in this frame, and since the
-    /// press when it was, where the hand was and how far it has moved.</summary>
+    /// <summary>For the log, so a tester's file shows what became of a pinch: the hand in this frame, and when the
+    /// pinch began, where the hand was then, how far it has moved and what the pinch has turned out to be.</summary>
     private HandPoints? pinchHand;
-    private double pressedMs, movedDeg;
-    private HandAngles pressedAt;
-    private bool dragged;
+    private double pinchedMs, movedDeg;
+    private HandAngles pinchedAt;
+    private string pinchWas = "";
     private HandAim aimMode = HandAim.HandRay;
     private double lastFrameMs;
     /// <summary>Look and pinch: the head aims the pointer now (a hand is seen and no pinch is holding it still).</summary>
@@ -400,6 +404,8 @@ public sealed class HandTracking
         anchor.Reset();
         filter.Reset();
         gestures.Reset(waitForOpen: true);
+        palms.Reset();
+        wheel.Reset();
         headAims = false;
         detector?.Reset();
     }
@@ -410,7 +416,6 @@ public sealed class HandTracking
         if (!buttonDown) return;
         buttonDown = false;
         host.PointerButton(false);
-        Log.P($"hands: pinch let go after {lastFrameMs - pressedMs:0} ms, the hand moved {movedDeg:0.0} deg: {(dragged ? "a drag" : "a click")}");
     }
 
     private void SetStatus(string line)
@@ -446,11 +451,13 @@ public sealed class HandTracking
         {
             HandPoints hand = frame.Hands[i];
             HandPoint point = anchor.Point(hand, frame.TimeMs);
-            HandAngles aim;
+            // Where the pointer is aimed, and the hand itself, which a scroll goes by.
+            HandAngles aim, moving;
+            (double yaw, double pitch) = host.HeadDeg;
             if (air)
             {
                 (double u, double v) = prefs.AirBox.Place(point);
-                aim = filter.Filter(HandAirBox.Angles(u, v), frame.TimeMs);
+                aim = moving = filter.Filter(HandAirBox.Angles(u, v), frame.TimeMs);
             }
             else
             {
@@ -459,32 +466,35 @@ public sealed class HandTracking
                 // While the dots are up the ray is used as the camera gives it: that is what is being measured.
                 HandCalibration correction = run == null ? prefs.Calibrated ?? HandCalibration.Identity : HandCalibration.Identity;
                 aim = look ? HandAngles.Zero : correction.Apply(smooth);
+                // The glasses' camera turns with the head: with the head's turn put back, turning it does not scroll.
+                moving = !look ? aim : cam.Facing ? smooth : smooth + new HandAngles(yaw, pitch);
             }
             if (HandsPreview.Watching)
             {
                 HandsPreview.Point = point;
                 HandsPreview.Tell();
             }
-            (double yaw, double pitch) = host.HeadDeg;
             HandAngles motion = look ? new HandAngles(yaw, pitch) : aim;
-            input = new HandInput(hand.PinchRatio, HandPalm.TowardFace(hand, cam.Facing), aim, motion);
+            input = new HandInput(hand.PinchRatio, hand.Shape == HandShape.Fist, aim, motion, moving);
         }
         else if (HandsPreview.Point != null)
         {
             HandsPreview.Point = null;
             HandsPreview.Tell();
         }
-        if (buttonDown && input is HandInput now) movedDeg = Math.Max(movedDeg, now.Motion.Distance(pressedAt));
+        // The dots and the reach wait for the pinch itself, so for them it is a press at once, as it always was.
+        bool asking = run != null || state.HandsSettingReach;
+        gestures.Scrolls = store.S.HandScroll && !asking;
+        HandGesturesPhase before = gestures.Phase;
+        bool wasPinched = gestures.IsPinched;
         List<HandEvent> events = gestures.Update(input, frame.TimeMs);
-        if (buttonDown && !dragged && gestures.Phase == HandGesturesPhase.Dragging)
+        NotePinch(before, wasPinched, input, frame.TimeMs);
+        foreach (HandEvent e in events) Act(e, look, air);
+        // The palm gestures look at every hand, not only the one with the pointer.
+        if (palms.Update(frame.Hands, frame.TimeMs) is HandEventKind made && !asking)
         {
-            dragged = true;
-            Log.P($"hands: the pinch is a drag, {frame.TimeMs - pressedMs:0} ms after the press");
-        }
-        foreach (HandEvent e in events)
-        {
-            if (e.Kind == HandEventKind.Press && input is HandInput at) (pressedMs, pressedAt, movedDeg, dragged) = (frame.TimeMs, at.Motion, 0, false);
-            Act(e, look, air);
+            Log.P($"hands: {(made == HandEventKind.ToggleLauncher ? "both palms closed and opened, launcher" : "a palm closed and opened twice, recentre")}");
+            if (made == HandEventKind.ToggleLauncher) host.ToggleLauncher(); else host.Recentre();
         }
         headAims = look && which != null && !gestures.HoldsPointer;
 
@@ -496,6 +506,35 @@ public sealed class HandTracking
             : seen == 1 ? "1 hand" : "2 hands";
         if (state.HandsStatus != line) SetStatus(line);
         else if (changed) state.Notify();
+    }
+
+    /// <summary>Keeps the log's story of each pinch: when it began, what it became, and how it ended.</summary>
+    private void NotePinch(HandGesturesPhase before, bool wasPinched, HandInput? input, double timeMs)
+    {
+        HandGesturesPhase after = gestures.Phase;
+        bool pinched = gestures.IsPinched;
+        if (!wasPinched && pinched && input is HandInput at)
+        {
+            (pinchedMs, pinchedAt, movedDeg, pinchWas) = (timeMs, at.Hand, 0, "a click");
+            wheel.Reset();
+            Log.P($"hands: pinch ({PalmWords()})");
+        }
+        if (!(wasPinched || pinched)) return;
+        if (input is HandInput now) movedDeg = Math.Max(movedDeg, now.Hand.Distance(pinchedAt));
+        if (after != before)
+        {
+            string? became = after switch
+            {
+                HandGesturesPhase.Scrolling => "a scroll",
+                HandGesturesPhase.Pressed when wasPinched => "a long press",
+                HandGesturesPhase.Dragging => "a drag",
+                _ => null,
+            };
+            if (became != null) pinchWas = became;
+        }
+        if (!wasPinched || pinched) return;
+        if (before == HandGesturesPhase.Pinched && input?.Fist != false) pinchWas = input == null ? "the hand was lost, nothing done" : "a closing hand, nothing done";
+        Log.P($"hands: pinch over after {timeMs - pinchedMs:0} ms, the hand moved {movedDeg:0.0} deg: {pinchWas}");
     }
 
     private void Act(HandEvent e, bool look, bool air)
@@ -521,25 +560,14 @@ public sealed class HandTracking
                 {
                     buttonDown = true;
                     host.PointerButton(true);
-                    Log.P($"hands: pinch, the button is down ({PalmWords()})");
                 }
+                break;
+            case HandEventKind.Scroll:
+                (int up, int right) = wheel.Turn(e.Angles);
+                if (up != 0 || right != 0) host.PointerWheel(up, right);
                 break;
             case HandEventKind.Release:
                 LetGo();
-                break;
-            case HandEventKind.ToggleLauncher:
-                if (run == null && !state.HandsSettingReach)
-                {
-                    Log.P($"hands: palm pinch, launcher ({PalmWords()})");
-                    host.ToggleLauncher();
-                }
-                break;
-            case HandEventKind.Recentre:
-                if (run == null && !state.HandsSettingReach)
-                {
-                    Log.P($"hands: palm pinch held, recentre ({PalmWords()})");
-                    host.Recentre();
-                }
                 break;
             case HandEventKind.HandLost:
                 anchor.Reset();
@@ -549,7 +577,7 @@ public sealed class HandTracking
     }
 
     /// <summary>The person's own hand as the detector has it, which way it faces the camera, and how far it is turned
-    /// (HandPalm.Turn): what decides between a click and a palm gesture.</summary>
+    /// (HandPalm.Turn).</summary>
     private string PalmWords()
     {
         if (pinchHand is not HandPoints h) return "no hand";

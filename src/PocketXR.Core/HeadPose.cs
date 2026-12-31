@@ -9,7 +9,8 @@ public record struct TrackingOptions
     public bool HeadTracking;
     public TrackingMode Mode;
     public bool DrawSmoothing;
-    public bool StillLock;
+    /// <summary>How still the picture is held while the head is, 0 (not) to 1 (RestLock.Amount).</summary>
+    public double DeadZone;
     /// <summary>Extra prediction for the glasses' own delay, milliseconds.</summary>
     public double DisplayDelayMs;
     public bool RecentreFollowsTilt;
@@ -20,7 +21,7 @@ public record struct TrackingOptions
         HeadTracking = s.HeadTracking;
         Mode = s.TrackingMode;
         DrawSmoothing = s.DrawSmoothing;
-        StillLock = s.StillLock;
+        DeadZone = s.DeadZone;
         DisplayDelayMs = s.DisplayDelayMs;
         RecentreFollowsTilt = s.RecentreFollowsTilt;
         HeadScroll = s.HeadScroll;
@@ -200,7 +201,7 @@ public sealed class HeadPose
             }
             smoothing.Enabled = options.DrawSmoothing;
             Quat smoothed = smoothing.Update(head, target);
-            restLock.Enabled = options.StillLock;
+            restLock.Amount = options.DeadZone;
             Quat steady = restLock.Update(smoothed, target);
             heldNow = restLock.Locked;
             turned = steady;
@@ -300,7 +301,7 @@ public sealed class HeadPose
         fusion.Recentre(yawDeg: yawDeg, followTilt: followTilt, keepTilt: keepTilt, middlePitchDeg: middlePitchDeg);
     }
 
-    /// <summary>The Still lock is holding the picture now (for the diagnostics pane).</summary>
+    /// <summary>The dead zone is holding the picture now (for the diagnostics pane).</summary>
     public bool Held
     {
         get

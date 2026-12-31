@@ -123,6 +123,8 @@ public struct HandPoints : IEquatable<HandPoints>
     public HandPoint LittleKnuckle;
     /// <summary>The person's own left or right hand, null when the detector could not say.</summary>
     public HandSide? Side;
+    /// <summary>Open, a fist, or neither (HandShapes.Of).</summary>
+    public HandShape Shape;
     /// <summary>The picture's width over its height (640 x 480 is 1.333), so that distances are true in both directions.</summary>
     public double Aspect;
 
@@ -138,6 +140,7 @@ public struct HandPoints : IEquatable<HandPoints>
         RingKnuckle = ringKnuckle;
         LittleKnuckle = littleKnuckle;
         Side = side;
+        Shape = HandShape.Other;
         Aspect = aspect > 0 ? aspect : 1;
     }
 
@@ -176,7 +179,7 @@ public struct HandPoints : IEquatable<HandPoints>
     public static bool operator ==(HandPoints a, HandPoints b) =>
         a.Wrist == b.Wrist && a.ThumbTip == b.ThumbTip && a.IndexTip == b.IndexTip &&
         a.IndexKnuckle == b.IndexKnuckle && a.MiddleKnuckle == b.MiddleKnuckle && a.RingKnuckle == b.RingKnuckle &&
-        a.LittleKnuckle == b.LittleKnuckle && a.Side == b.Side && a.Aspect == b.Aspect;
+        a.LittleKnuckle == b.LittleKnuckle && a.Side == b.Side && a.Shape == b.Shape && a.Aspect == b.Aspect;
     public static bool operator !=(HandPoints a, HandPoints b) => !(a == b);
     public readonly bool Equals(HandPoints other) => this == other;
     public override readonly bool Equals(object? obj) => obj is HandPoints h && this == h;
@@ -191,6 +194,7 @@ public struct HandPoints : IEquatable<HandPoints>
         hash.Add(RingKnuckle);
         hash.Add(LittleKnuckle);
         hash.Add(Side);
+        hash.Add(Shape);
         hash.Add(Aspect);
         return hash.ToHashCode();
     }
@@ -244,16 +248,6 @@ public static class HandPalm
         double t = Turn(hand);
         return side == HandSide.Right ? t > minOpen : t < -minOpen;
     }
-
-    /// <summary>
-    /// The palm gestures' pose: the palm turned to your own face. With the glasses' camera, which looks out from your
-    /// face, that is the palm to the camera. With a camera that faces you (a webcam, a laptop's own), it is the back of
-    /// the hand to the camera: a hand that points and pinches at the screens shows that camera its palm, so 0.4.11's
-    /// "palm to the camera" there made a pinch and hold recentre instead of grabbing a window (a developer with an
-    /// XREAL 1S and a MacBook's camera on Pocket XR for Mac, November 2026; the same rule was here).
-    /// </summary>
-    public static bool TowardFace(HandPoints hand, bool cameraFacesYou, double minOpen = MinOpen) =>
-        cameraFacesYou ? BackToCamera(hand, minOpen) : FacesCamera(hand, minOpen);
 }
 
 /// <summary>
