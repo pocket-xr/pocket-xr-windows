@@ -253,13 +253,17 @@ public static class SettingsWindow
             Background = Theme.B(Look.Accent.Alpha(0.20)), BorderBrush = Theme.B(Look.Accent.Alpha(0.45)),
             BorderThickness = new Thickness(1), RenderTransform = slide, IsHitTestVisible = false,
         };
+        // While searching no pane is the one that shows.
+        void Lit() => highlight.Visibility = navigation.Query.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+        Lit();
+        navigation.Changed += Lit;
         var rows = new StackPanel();
         AutomationProperties.SetName(rows, "Panes");
         var made = new List<PaneRowButton>();
         for (int i = 0; i < all.Length; i++)
         {
             int index = i;
-            var row = new PaneRowButton(all[i], () => navigation.Pane == all[index]) { Margin = new Thickness(0, 0, 0, PaneRowGap) };
+            var row = new PaneRowButton(all[i], () => navigation.Query.Length == 0 && navigation.Pane == all[index]) { Margin = new Thickness(0, 0, 0, PaneRowGap) };
             row.Click += () => navigation.Go(all[index]);
             // Up and down walk the list, as in any list of pages.
             row.PreviewKeyDown += (_, e) =>

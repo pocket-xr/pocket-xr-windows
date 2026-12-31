@@ -52,7 +52,7 @@ public static class SettingsFinder
             if (card.Visibility != Visibility.Visible || card is not StackPanel { Children.Count: > 0 } outer
                 || outer.Children[^1] is not Border { Child: StackPanel inner }) continue;
             string heading = outer.Children[0] is TextBlock head ? head.Text : "";
-            if (heading.Length > 0) places.Add(new Place(pane, new SettingsEntry(heading, pane.Title(), ""), card));
+            if (heading.Length > 0) places.Add(new Place(pane, new SettingsEntry(heading, pane.Title(), "", Heading: true), card));
             foreach (UIElement child in inner.Children)
             {
                 if (child is Kit.DividerMark || child is not FrameworkElement row || row.Visibility != Visibility.Visible) continue;

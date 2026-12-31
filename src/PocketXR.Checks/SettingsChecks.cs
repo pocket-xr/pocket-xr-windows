@@ -67,14 +67,14 @@ public static class SettingsChecks
     {
         SettingsEntry[] all =
         {
-            new("Head tracking", "", ""), new("Calibrate the glasses", "Drift", "Press Calibrate, take the glasses off. Calibrate"),
+            new("Calibration", "Hands", "", Heading: true), new("Calibrate the glasses", "Drift", "Press Calibrate, take the glasses off. Calibrate"),
             new("Drift trim", "Drift", "For screens that still creep slowly sideways"), new("Dead zone", "Advanced", "Holds the screens still. At 100 it is the Still lock of earlier versions."),
             new("Recentre", "Size and shape", "Brings the screens in front"), new("Calibrate hand aim", "Calibration", "Five dots"),
             new("Edge fade", "Look", "To black at the edges"), new("Glow colour", "Look", "Blue"),
             new("Display delay", "Advanced", "How far ahead"), new("Screens", "Screens", "How many floating screens"),
         };
         string Best(string typed) => SettingsSearch.Find(all, typed) is { Count: > 0 } f ? all[f[0]].Title : "";
-        Check.That(Best("calib") == "Calibrate the glasses" || Best("calib") == "Calibrate hand aim", $"search: a few letters find Calibrate ({Best("calib")})");
+        Check.That(Best("calib") == "Calibrate the glasses", $"search: a few letters find Calibrate, before a card's name ({Best("calib")})");
         Check.That(SettingsSearch.Find(all, "calibrate").Take(2).All(i => all[i].Title.StartsWith("Calibrate")), "search: names come before words under them");
         Check.That(Best("calibrate drift") == "Calibrate the glasses", "search: every word counts, the card's name too");
         Check.That(Best("recenter") == "Recentre" && Best("Recent") == "Recentre" && Best("color") == "Glow colour", "search: American spelling finds ours");

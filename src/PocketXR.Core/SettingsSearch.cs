@@ -4,8 +4,9 @@ using System.Linq;
 
 namespace PocketXR.Core;
 
-/// <summary>One thing the settings search can find: its name, the card it is in, and every other word on it.</summary>
-public sealed record SettingsEntry(string Title, string Card, string Words);
+/// <summary>One thing the settings search can find: its name, the card it is in, and every other word on it.
+/// [Heading] is a card's own name, which comes after a setting that fits as well.</summary>
+public sealed record SettingsEntry(string Title, string Card, string Words, bool Heading = false);
 
 /// <summary>
 /// Finding a setting by typing (Pierre Zammit's wish, 31 December 2026). Every word typed must be found; a name counts
@@ -44,7 +45,7 @@ public static class SettingsSearch
                 sum += best;
             }
             // Of two that fit alike, the one named with fewer words is nearer to what was typed.
-            if (sum > 0) found.Add((i, sum * 20 - Math.Min(title.Count, 19)));
+            if (sum > 0) found.Add((i, sum * 20 - Math.Min(title.Count, 9) - (entries[i].Heading ? 10 : 0)));
         }
         return found.OrderByDescending(f => f.Score).ThenBy(f => f.Index).Select(f => f.Index).ToList();
     }
