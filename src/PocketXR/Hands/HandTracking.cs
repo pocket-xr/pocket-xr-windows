@@ -548,11 +548,16 @@ public sealed class HandTracking
         }
     }
 
-    /// <summary>Which hand the detector says it is and how it is turned (HandPalm.Turn): what decides between a click
-    /// and a palm gesture.</summary>
-    private string PalmWords() => pinchHand is HandPoints h
-        ? $"{(h.Side is HandSide side ? side.ToString().ToLowerInvariant() : "unknown")} hand, turn {HandPalm.Turn(h).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}"
-        : "no hand";
+    /// <summary>The person's own hand as the detector has it, which way it faces the camera, and how far it is turned
+    /// (HandPalm.Turn): what decides between a click and a palm gesture.</summary>
+    private string PalmWords()
+    {
+        if (pinchHand is not HandPoints h) return "no hand";
+        // A camera that faces the person has its picture turned round, and the hand's side with it.
+        HandSide? own = camera?.Facing == true ? h.Side?.Other() : h.Side;
+        string faces = HandPalm.FacesCamera(h) ? "palm to the camera" : HandPalm.BackToCamera(h) ? "back to the camera" : "edge on or unsure";
+        return $"{own?.RawValue() ?? "unknown"} hand, {faces}, turn {HandPalm.Turn(h).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}";
+    }
 
     private void HeadAimTick()
     {

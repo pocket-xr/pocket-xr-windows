@@ -54,6 +54,22 @@ public static class HandSideExt
     };
 
     public static HandSide Other(this HandSide side) => side == HandSide.Left ? HandSide.Right : HandSide.Left;
+
+    /// <summary>
+    /// The side of a hand from the hand model's own number, the chance (0 to 1) that it is a right hand. In a picture
+    /// as the camera took it that is the person's own right hand. Up to 0.4.37 it was read the other way round, as a
+    /// mirror would name it, so every palm counted as the back of a hand and the other way about: with a laptop's
+    /// camera an ordinary pinch opened the launcher or recentred (Pierre Zammit's logs, 31 December 2026). Checked on
+    /// Google's own test pictures with this model: see HandChecks.
+    /// [mirrored] is for a picture turned round afterwards, which turns the hand round too. Null when the model is
+    /// less than 70 % sure, so that the palm gestures stay off.
+    /// </summary>
+    public static HandSide? FromModel(double rightChance, bool mirrored)
+    {
+        if (Math.Max(rightChance, 1 - rightChance) < 0.7) return null;
+        HandSide own = rightChance > 0.5 ? HandSide.Right : HandSide.Left;
+        return mirrored ? own.Other() : own;
+    }
 }
 
 /// <summary>
@@ -211,8 +227,7 @@ public static class HandPalm
     /// <summary>
     /// True when the palm faces the camera. Hold your right hand up with its palm to your face and the fingers up:
     /// the thumb and the index knuckle are on the right of the picture, the little finger on the left, which with
-    /// y down is a turn against the clock (negative). A left hand is the mirror of that. (Android's rule reads the
-    /// other way round only because MediaPipe names hands as a mirror would.) A hand of unknown side is never
+    /// y down is a turn against the clock (negative). A left hand is the mirror of that. A hand of unknown side is never
     /// taken as showing its palm, so an unsure detector cannot open the launcher.
     /// </summary>
     public static bool FacesCamera(HandPoints hand, double minOpen = MinOpen)

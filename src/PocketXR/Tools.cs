@@ -279,7 +279,7 @@ public static class Tools
                 Console.WriteLine("  no hand");
                 continue;
             }
-            Console.WriteLine(FormattableString.Invariant($"  presence {hand.Presence:0.000}, MediaPipe's label {(hand.LabelRight ? "Right" : "Left")} ({hand.LabelScore:0.00})"));
+            Console.WriteLine(FormattableString.Invariant($"  presence {hand.Presence:0.000}, the model's label {(hand.LabelRight ? "Right" : "Left")} ({hand.LabelScore:0.00})"));
             for (int n = 0; n < 21; n++) Console.WriteLine(FormattableString.Invariant($"  {n,2} {hand.Points[n].X:0.0000} {hand.Points[n].Y:0.0000}"));
             HandPoints p = hand.ToHandPoints((double)w / h, mirrored: false);
             Console.WriteLine(FormattableString.Invariant($"  pinch ratio {p.PinchRatio:0.00}, side {p.Side?.RawValue() ?? "unknown"}, palm to camera {HandPalm.FacesCamera(p)}"));

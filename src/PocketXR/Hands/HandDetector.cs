@@ -22,8 +22,8 @@ public sealed class DetectedHand
     public required (double X, double Y)[] Points { get; init; }
     /// <summary>0 to 1: the landmark model's own score that a hand is there.</summary>
     public required double Presence { get; init; }
-    /// <summary>MediaPipe's "Right", which it gives as a mirror would see it: in a picture that is not mirrored, a
-    /// right label is the person's LEFT hand.</summary>
+    /// <summary>The model's side for the hand: in a picture that is not mirrored, a right label is the person's own
+    /// RIGHT hand (HandSideExt.FromModel says how that was checked).</summary>
     public required bool LabelRight { get; init; }
     /// <summary>How sure the model is of the label, 0.5 (no idea) to 1.</summary>
     public required double LabelScore { get; init; }
@@ -35,9 +35,7 @@ public sealed class DetectedHand
     public HandPoints ToHandPoints(double aspect, bool mirrored)
     {
         HandPoint P(int i) => new(mirrored ? 1 - Points[i].X : Points[i].X, Points[i].Y);
-        // The label is for a mirror image: in the picture as taken, the person's hand is the other one. Turning the
-        // picture round turns the hand round too. An unsure label gives no side, so the palm gestures stay off.
-        HandSide? side = LabelScore < 0.7 ? null : (LabelRight ^ mirrored) ? HandSide.Left : HandSide.Right;
+        HandSide? side = HandSideExt.FromModel(LabelRight ? LabelScore : 1 - LabelScore, mirrored);
         return new HandPoints(P(Wrist), P(ThumbTip), P(IndexTip), P(IndexKnuckle), P(MiddleKnuckle), P(RingKnuckle),
             P(LittleKnuckle), side, aspect);
     }

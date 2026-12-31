@@ -106,8 +106,8 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
 - **Quit and put the screens back** (Ctrl+Alt+Backspace): a way out that needs nothing on screen. This PC's screen,
   the displays and the glasses go back as they were. Unplugging the glasses does the same for the screens.
 - **Hand tracking** (Ctrl+Alt+H): a webcam that faces you makes an air trackpad (move your hand, pinch to click), and
-  glasses with a camera Windows can open aim a hand ray. Palm to the camera and a short pinch opens the launcher; a held
-  pinch recentres. It runs Google's MediaPipe hand models on the PC, with ONNX Runtime; the picture never leaves the PC.
+  glasses with a camera Windows can open aim a hand ray. Your palm to your face and a short pinch opens the launcher; a
+  held pinch recentres. It runs Google's MediaPipe hand models on the PC, with ONNX Runtime; the picture never leaves the PC.
   Seen working: the air trackpad with a Logitech C920 webcam. Not yet tried: the hand ray and the glasses' cameras.
 - **Another computer in these glasses** (the menu and the control panel): another computer's desktop as one
   of the floating screens, streamed with Moonlight's protocol from Apollo, Sunshine or Pocket XR for Windows on that
