@@ -503,24 +503,48 @@ public sealed class HeadGauge : FrameworkElement
     {
         this.state = state;
         AutomationProperties.SetName(this, "Head direction");
+        // Drawn as the head moves while it can be seen: four times a second is too slow for a horizon.
+        IsVisibleChanged += (_, _) => Watch(IsVisible);
+        Unloaded += (_, _) => Watch(false);
+        Loaded += (_, _) => Watch(IsVisible);
+    }
+
+    private bool watching;
+    private (double Yaw, double Pitch, double Roll) drawn;
+
+    private void Watch(bool on)
+    {
+        if (watching == on) return;
+        watching = on;
+        if (on) CompositionTarget.Rendering += Follow;
+        else CompositionTarget.Rendering -= Follow;
+    }
+
+    private void Follow(object? sender, EventArgs e)
+    {
+        (double yaw, double pitch, double roll) = state.HeadNow?.Invoke() ?? default;
+        if (Math.Abs(yaw - drawn.Yaw) + Math.Abs(pitch - drawn.Pitch) + Math.Abs(roll - drawn.Roll) > 0.1) InvalidateVisual();
     }
 
     protected override void OnRender(DrawingContext dc)
     {
-        double yawDeg = state.YawDeg, pitchDeg = state.PitchDeg;
+        drawn = state.HeadNow?.Invoke() ?? default;
+        (double yawDeg, double pitchDeg, double rollDeg) = drawn;
         bool live = state.TrackingOn;
         double side = Math.Min(ActualWidth, ActualHeight);
         var centre = new Point(ActualWidth / 2, ActualHeight / 2);
         double outer = side / 2 - 2, inner = outer - 12;
         double strength = live ? 1 : 0.4;
 
-        // The horizon, inside the face.
+        // The horizon, inside the face: level with the world, so it leans the other way from the head.
         dc.PushClip(new EllipseGeometry(centre, inner, inner));
         dc.DrawRectangle(Theme.Pad, null, new Rect(centre.X - inner, centre.Y - inner, inner * 2, inner * 2));
+        dc.PushTransform(new RotateTransform(-rollDeg, centre.X, centre.Y));
         double limited = Math.Min(Math.Max(pitchDeg, -60), 60);
         double horizonY = centre.Y + limited / 60 * inner;
-        dc.DrawRectangle(Theme.B(Look.Accent.Alpha(0.14 * strength)), null, new Rect(centre.X - inner, horizonY, inner * 2, inner * 4));
+        dc.DrawRectangle(Theme.B(Look.Accent.Alpha(0.14 * strength)), null, new Rect(centre.X - inner * 2, horizonY, inner * 4, inner * 4));
         dc.DrawLine(new Pen(Theme.B(Look.Accent.Alpha(0.8 * strength)), 1.5), new Point(centre.X - inner, horizonY), new Point(centre.X + inner, horizonY));
+        dc.Pop();
         dc.Pop();
         dc.DrawEllipse(null, new Pen(Theme.Rim, 1), centre, inner, inner);
 

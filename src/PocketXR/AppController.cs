@@ -768,7 +768,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         calibrationMeasuring = false;
         State.Calibrating = true;
         calibrationCount = 0;
-        Log.P("drift: calibration asked for");
+        taps?.Rest();
+        Log.P($"drift: calibration asked for, sounds at {Store.S.SoundVolume * 100:0}%");
         CountDown(calibration.Value.From);
     }
 
@@ -780,7 +781,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         if (left == calibrationCount || left == 0) return;
         calibrationCount = left;
         State.CalibrationNote = $"Lay the glasses down now, somewhere they can't move. Measuring in {left}.";
-        if (left <= 3) Chime.Play(Tones.Tick);
+        if (left <= 3) Chime.Play(Tones.Tick, Store.S.SoundVolume);
         State.Notify();
     }
 
@@ -807,7 +808,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             {
                 bool kept = GyroZeroFile.Save(zeroKey, done.Mean, GyroZeroFile.DefaultPath);
                 if (!kept) Log.P("drift: the zero could not be saved; it is used until Pocket XR closes");
-                Chime.Play(Tones.Worked);
+                Chime.Play(Tones.Worked, Store.S.SoundVolume);
                 EndCalibration($"Calibrated at {DateTime.Now:t}{(kept ? "" : ", for this session only")}.");
                 return;
             }
@@ -816,10 +817,25 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         if (Now >= until)
         {
             Log.P("drift: calibration given up");
-            Chime.Play(Tones.Failed);
+            Chime.Play(Tones.Failed, Store.S.SoundVolume);
             EndCalibration(State.TrackingOn ? "The glasses kept moving, so nothing was changed. Try again on a firm table."
                 : "No head tracking reports came, so nothing was changed.");
         }
+    }
+
+    private DispatcherTimer? soundTimer;
+
+    /// <summary>The sounds' volume was changed: the two notes are played once it has been still for a moment.</summary>
+    private void PlaySoundSoon()
+    {
+        soundTimer?.Stop();
+        soundTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(0.35) };
+        soundTimer.Tick += (_, _) =>
+        {
+            soundTimer?.Stop();
+            if (!quitting && calibration == null) Chime.Play(Tones.Worked, Store.S.SoundVolume);
+        };
+        soundTimer.Start();
     }
 
     private void EndCalibration(string? note)
@@ -828,6 +844,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         calibrationMeasuring = false;
         State.Calibrating = false;
         State.CalibrationNote = note;
+        taps?.RestOver();
     }
 
     /// <summary>Taps on the glasses (GlassesTaps), made while the switch is on; null while it is off.</summary>
@@ -882,7 +899,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         fusion = null;
         headPose = null;
         zeroKey = null;
-        if (calibration != null) Chime.Play(Tones.Failed);
+        if (calibration != null) Chime.Play(Tones.Failed, Store.S.SoundVolume);
         EndCalibration(calibration != null ? "The glasses disconnected, so nothing was changed." : null);
         State.TrackingOn = false;
         State.ImuHz = 0;
@@ -1165,6 +1182,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         if (old.Shortcuts != now.Shortcuts) RegisterShortcuts();
         if (old.LaunchAtLogin != now.LaunchAtLogin) SignIn.Set(now.LaunchAtLogin);
         if (old.Taps != now.Taps) SetTaps(now.Taps);
+        if (old.SoundVolume != now.SoundVolume) PlaySoundSoon();
         if (old.PcSide != now.PcSide)
         {
             Log.P($"this PC's screen: {now.PcSide.Title().ToLowerInvariant()} of the floating screens");
@@ -1435,6 +1453,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         }
         if (ticks % 8 == 0) ReadMainFromWindows();
         LookForDriver();
+        FencePointer();
         TrackPointer();
         if (ticks % 4 == 2) SweepWindows();
         CalibrateStep();
@@ -1458,15 +1477,33 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             State.Calibrated = f.Calibrated;
             if (picture == null) pose.DrawPose(Now, framePeriod, trackingOptions); // keeps the readings alive with no picture
             (State.YawDeg, State.PitchDeg) = pose.YawPitchDeg;
+            State.HeadNow = () => pose.HeadAnglesDeg;
         }
         else
         {
             State.TrackingOn = false;
             State.ImuHz = 0;
+            State.HeadNow = null;
         }
         State.CanCalibrate = zeroKey != null && State.TrackingOn;
         UpdateStatus();
         State.Notify();
+    }
+
+    private StrayWindows.Box? fence;
+
+    /// <summary>The pointer held off the glasses' own display while the Space covers it (PointerFence). The displays are
+    /// asked about once a second; while they are changing the pointer is free.</summary>
+    private void FencePointer()
+    {
+        if (picture == null || standIn != null || glassesMirrored || floating.Count == 0 || !DisplaysQuiet) fence = null;
+        else if (fence == null || ticks % 4 == 1)
+        {
+            List<DisplayInfo> all = Displays.List();
+            DisplayInfo? g = glassesDisplay is DisplayInfo was ? all.Find(d => d.GdiName == was.GdiName) : null;
+            fence = g == null ? null : PointerFence.Around(all.Where(d => d.GdiName != g.GdiName).Select(WindowSweeper.Bounds), WindowSweeper.Bounds(g));
+        }
+        Pointer.Fence(fence);
     }
 
     private void TrackPointer()
@@ -2215,6 +2252,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     {
         if (quitting) return;
         quitting = true;
+        Pointer.Fence(null);
         Store.SaveNow();
         // The PC's own screen back before anything else goes.
         RestorePcScreen("Pocket XR is stopping");
@@ -2260,6 +2298,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     public void Dispose()
     {
         quitting = true;
+        Pointer.Fence(null);
         SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
         timer?.Stop();
         picture?.Dispose();

@@ -504,6 +504,10 @@ public static class SettingsPanes
         });
         return Kit.Card("Drift", row, line, note, Kit.Divider(),
             // Right positive, as it looks; the head's trim is left positive.
+            SettingsParts.SliderRow(b, "Sound volume", () => store.S.SoundVolume * 100, v => store.Update(s => s.SoundVolume = v / 100),
+                (0, 100), 5, v => v < 0.5 ? "Off" : $"{Math.Round(v)}%"),
+            Kit.Note("How loud the calibration's sounds are, beside Windows' own volume. Move it to hear them."),
+            Kit.Divider(),
             SettingsParts.SliderRow(b, "Drift trim", () => 0 - store.S.DriftTrimDegMin, v => store.Update(s => s.DriftTrimDegMin = 0 - v),
                 SpaceSettings.DriftTrimRange, 0.1, SettingsFormat.Trim),
             Kit.Note("For screens that still creep slowly sideways: move it right if they creep left, left if they creep right. In degrees a minute, so give each change a few minutes."));
@@ -513,9 +517,9 @@ public static class SettingsPanes
     private static FrameworkElement TrackingNow(AppState state, Binder b)
     {
         var gauge = new HeadGauge(state) { Width = 112, Height = 112, VerticalAlignment = VerticalAlignment.Center };
-        StackPanel first = Kit.Across(20, Kit.Reading("Turn", out TextBlock turn), Kit.Reading("Tilt", out TextBlock tilt),
-            Kit.Reading("Drift", out TextBlock drift));
-        StackPanel second = Kit.Across(20, Kit.Reading("Reports a second", out TextBlock reports),
+        StackPanel first = Kit.Across(20, Kit.Reading("Turn", out TextBlock turn), Kit.Reading("Pitch", out TextBlock pitch),
+            Kit.Reading("Roll", out TextBlock roll));
+        StackPanel second = Kit.Across(20, Kit.Reading("Drift", out TextBlock drift), Kit.Reading("Reports a second", out TextBlock reports),
             Kit.Reading("Frames a second", out TextBlock frames));
         StackPanel readings = Kit.Down(14, first, second);
         readings.VerticalAlignment = VerticalAlignment.Center;
@@ -528,8 +532,10 @@ public static class SettingsPanes
         b.Add(() =>
         {
             gauge.InvalidateVisual();
-            turn.Text = SettingsFormat.SignedDegrees(state.YawDeg);
-            tilt.Text = SettingsFormat.SignedDegrees(state.PitchDeg);
+            (double yawDeg, double pitchDeg, double rollDeg) = state.HeadNow?.Invoke() ?? default;
+            turn.Text = SettingsFormat.SignedDegrees(yawDeg);
+            pitch.Text = SettingsFormat.SignedDegrees(pitchDeg);
+            roll.Text = SettingsFormat.SignedDegrees(rollDeg);
             drift.Text = !state.TrackingOn ? "Waiting" : state.BiasReady ? "Learnt" : "Learning";
             reports.Text = state.ImuHz.ToString(CultureInfo.InvariantCulture);
             frames.Text = ((int)Math.Round(state.Fps)).ToString(CultureInfo.InvariantCulture);

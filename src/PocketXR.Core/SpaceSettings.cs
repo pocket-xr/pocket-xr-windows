@@ -397,6 +397,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     /// <summary>The dead zone: how much of a still head's small movement is held back, 0 (none) to 1, which is the
     /// Still lock as it was up to 0.4.38 (RestLock.Amount).</summary>
     public double DeadZone = 1.0;
+    /// <summary>How loud the calibration's sounds are, 0 (silent) to 1.</summary>
+    public double SoundVolume = 0.8;
     /// <summary>The glasses' display delay the pose is predicted across, milliseconds.</summary>
     public double DisplayDelayMs = 8.0;
     /// <summary>The drift trim, degrees a minute the screens turn left (negative: right); HeadFusion.SetTrim.</summary>
@@ -458,6 +460,9 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public HandAim HandAim = HandAim.HandRay;
     /// <summary>A pinch that moves scrolls, and one held still first drags; off, a pinch that moves drags.</summary>
     public bool HandScroll = true;
+    /// <summary>A scroll's page goes with the hand, as on a touch screen. Off, the hand moves towards what it wants to
+    /// see, as with the mouse wheel pressed in: hand down, further down the page (Pierre Zammit, 1 January 2027).</summary>
+    public bool HandScrollWithHand = false;
     /// <summary>
     /// Holding the grab keys (Control and Option on a Mac), moving the mouse moves the Space and scrolling resizes it.
     /// </summary>
@@ -533,6 +538,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             s.Brightness = Held(s.Brightness, BrightnessRange);
             s.EdgeFadeAmount = Held(s.EdgeFadeAmount, EdgeFade.Range);
             s.DeadZone = Held(s.DeadZone, (0, 1));
+            s.SoundVolume = Held(s.SoundVolume, (0, 1));
             s.DisplayDelayMs = Held(s.DisplayDelayMs, DelayRange);
             s.DriftTrimDegMin = Held(s.DriftTrimDegMin, DriftTrimRange);
             s.OffsetYawDeg = Held(s.OffsetYawDeg, OffsetYawRange);
@@ -671,6 +677,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         RecentreFollowsTilt = other.RecentreFollowsTilt;
         DrawSmoothing = other.DrawSmoothing;
         DeadZone = other.DeadZone;
+        SoundVolume = other.SoundVolume;
         DisplayDelayMs = other.DisplayDelayMs;
         DriftTrimDegMin = other.DriftTrimDegMin;
         HeadScroll = other.HeadScroll;
@@ -696,6 +703,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         HandsOn = other.HandsOn;
         HandAim = other.HandAim;
         HandScroll = other.HandScroll;
+        HandScrollWithHand = other.HandScrollWithHand;
         GrabKeys = other.GrabKeys;
         GlassesOnlyPcOff = other.GlassesOnlyPcOff;
         PhoneStreamsPc = other.PhoneStreamsPc;
@@ -721,7 +729,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             && WindowDepth == other.WindowDepth && WindowDepthAmount == other.WindowDepthAmount
             && EdgeFadeAmount == other.EdgeFadeAmount && Brightness == other.Brightness && HeadTracking == other.HeadTracking
             && TrackingMode == other.TrackingMode && RecentreFollowsTilt == other.RecentreFollowsTilt
-            && DrawSmoothing == other.DrawSmoothing && DeadZone == other.DeadZone
+            && DrawSmoothing == other.DrawSmoothing && DeadZone == other.DeadZone && SoundVolume == other.SoundVolume
             && DisplayDelayMs == other.DisplayDelayMs && DriftTrimDegMin == other.DriftTrimDegMin && HeadScroll == other.HeadScroll && Taps == other.Taps && TapSensitivity == other.TapSensitivity
             && ButtonMenu == other.ButtonMenu && ButtonPlus == other.ButtonPlus && ButtonMinus == other.ButtonMinus && PortraitScreens == other.PortraitScreens && PcSide == other.PcSide && MainScreen == other.MainScreen
             && PointerFollowsHead == other.PointerFollowsHead && SteadySixDof == other.SteadySixDof && SteadyOn == other.SteadyOn
@@ -729,6 +737,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             && TourSeen == other.TourSeen && PanelAtStart == other.PanelAtStart
             && PinnedApps.SequenceEqual(other.PinnedApps) && PinsChosen == other.PinsChosen
             && ControllerMode == other.ControllerMode && HandsOn == other.HandsOn && HandAim == other.HandAim && HandScroll == other.HandScroll
+            && HandScrollWithHand == other.HandScrollWithHand
             && GrabKeys == other.GrabKeys && GlassesOnlyPcOff == other.GlassesOnlyPcOff && PhoneStreamsPc == other.PhoneStreamsPc
             && Readability == other.Readability && ReadabilityBeforeScreens == other.ReadabilityBeforeScreens
             && ReadabilityBeforeWidthDeg == other.ReadabilityBeforeWidthDeg
@@ -801,6 +810,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             // The old switch, still saved so an older version can read the file.
             ("stillLock", x => x.WriteBooleanValue(DeadZone > 0)),
             ("deadZone", x => x.WriteNumberValue(DeadZone)),
+            ("soundVolume", x => x.WriteNumberValue(SoundVolume)),
             ("displayDelayMs", x => x.WriteNumberValue(DisplayDelayMs)),
             ("driftTrimDegMin", x => x.WriteNumberValue(DriftTrimDegMin)),
             ("headScroll", x => x.WriteBooleanValue(HeadScroll)),
@@ -831,6 +841,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             ("handsOn", x => x.WriteBooleanValue(HandsOn)),
             ("handAim", x => x.WriteStringValue(HandAim.RawValue())),
             ("handScroll", x => x.WriteBooleanValue(HandScroll)),
+            ("handScrollWithHand", x => x.WriteBooleanValue(HandScrollWithHand)),
             ("grabKeys", x => x.WriteBooleanValue(GrabKeys)),
             ("glassesOnlyPcOff", x => x.WriteBooleanValue(GlassesOnlyPcOff)),
             ("phoneStreamsPc", x => x.WriteBooleanValue(PhoneStreamsPc)),
@@ -897,6 +908,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         if (SpaceSettingsJson.Has(c, "drawSmoothing", out v)) s.DrawSmoothing = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "stillLock", out v)) s.DeadZone = SpaceSettingsJson.Bool(v) ? 1 : 0;
         if (SpaceSettingsJson.Has(c, "deadZone", out v)) s.DeadZone = SpaceSettingsJson.Double(v);
+        if (SpaceSettingsJson.Has(c, "soundVolume", out v)) s.SoundVolume = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "displayDelayMs", out v)) s.DisplayDelayMs = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "driftTrimDegMin", out v)) s.DriftTrimDegMin = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "headScroll", out v)) s.HeadScroll = SpaceSettingsJson.Bool(v);
@@ -944,6 +956,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             s.HandAim = HandAimExt.FromRawValue(SpaceSettingsJson.String(v)) ?? throw new JsonException("handAim");
         }
         if (SpaceSettingsJson.Has(c, "handScroll", out v)) s.HandScroll = SpaceSettingsJson.Bool(v);
+        if (SpaceSettingsJson.Has(c, "handScrollWithHand", out v)) s.HandScrollWithHand = SpaceSettingsJson.Bool(v);
         if (SpaceSettingsJson.Has(c, "steadyZoom", out v)) s.SteadyZoom = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "steadyGapDeg", out v)) s.SteadyGapDeg = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "steadyBigger", out v)) s.SteadyBigger = SpaceSettingsJson.Int(v);

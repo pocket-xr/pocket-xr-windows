@@ -19,9 +19,20 @@ public static class Tones
     /// <summary>How long to lie down for, still to go, as a whole number from [seconds] at the start; 0 when it is over.</summary>
     public static int SecondsLeft(double from, double now) => Math.Max(0, (int)Math.Ceiling(from - now));
 
+    /// <summary>How strong each note's overtones are beside it. A plain note is the quietest sound there is for its size,
+    /// and small speakers (the glasses', a laptop's) hardly give the low ones at all: at full volume the first version
+    /// could hardly be heard (Pierre Zammit, 1 January 2027).</summary>
+    private static readonly double[] Overtones = { 1, 0.5, 0.35, 0.2 };
+
+    /// <summary>A volume of 0 to 1 as the size of the wave: squared, so the slider feels even to the ear.</summary>
+    public static double Level(double volume) => Math.Clamp(volume, 0, 1) * Math.Clamp(volume, 0, 1) * 0.95;
+
     /// <summary>The notes, one after another, as a WAV file: 16 bit, one channel, each eased in and out so it does not click.</summary>
-    public static byte[] Wav(IReadOnlyList<(double Hz, double Seconds)> notes, double level = 0.3)
+    public static byte[] Wav(IReadOnlyList<(double Hz, double Seconds)> notes, double volume)
     {
+        double level = Level(volume);
+        double peak = 0;
+        for (int i = 0; i < 1000; i++) peak = Math.Max(peak, Math.Abs(Shape(i / 1000.0)));
         var samples = new List<short>();
         foreach ((double hz, double seconds) in notes)
         {
@@ -30,7 +41,7 @@ public static class Tones
             for (int i = 0; i < n; i++)
             {
                 double edge = Math.Min(1, Math.Min(i, n - 1 - i) / ease);
-                samples.Add((short)Math.Round(short.MaxValue * level * edge * Math.Sin(2 * Math.PI * hz * i / Rate)));
+                samples.Add((short)Math.Round(short.MaxValue * level * edge * Shape(hz * i / Rate) / peak));
             }
         }
         int bytes = samples.Count * 2;
@@ -43,5 +54,13 @@ public static class Tones
         foreach (short s in samples) w.Write(s);
         w.Flush();
         return m.ToArray();
+    }
+
+    /// <summary>One wave of a note with its overtones, at [turns] of it.</summary>
+    private static double Shape(double turns)
+    {
+        double sum = 0;
+        for (int k = 0; k < Overtones.Length; k++) sum += Overtones[k] * Math.Sin(2 * Math.PI * (k + 1) * turns);
+        return sum;
     }
 }

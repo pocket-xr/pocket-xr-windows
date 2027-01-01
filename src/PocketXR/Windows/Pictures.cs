@@ -27,7 +27,7 @@ public static class Pictures
             TrackingOn = glasses,
             ImuHz = glasses ? 1000 : 0,
             BiasReady = glasses,
-            YawDeg = yaw, PitchDeg = pitch,
+            YawDeg = yaw, PitchDeg = pitch, HeadNow = () => (yaw, pitch, glasses ? 12 : 0),
             LinkOpen = glasses,
             Steady = steady,
             SteadyAvailable = glasses,

@@ -134,6 +134,9 @@ public sealed class HandTracking
     private readonly HandGestures gestures = new();
     private readonly HandPalms palms = new();
     private readonly HandWheel wheel = new();
+    /// <summary>Moves the pointer and the page between the camera's pictures; the timer runs while it has any to do.</summary>
+    private readonly HandGlide glide = new();
+    private readonly DispatcherTimer glideTimer;
     private bool buttonDown;
     /// <summary>For the log, so a tester's file shows what became of a pinch: the hand in this frame, and when the
     /// pinch began, where the hand was then, how far it has moved and what the pinch has turned out to be.</summary>
@@ -165,6 +168,8 @@ public sealed class HandTracking
         // Look and pinch: the pointer goes where the head points, 30 times a second, while a hand is seen.
         headTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(1000.0 / 30), DispatcherPriority.Normal, (_, _) => HeadAimTick(), ui);
         headTimer.Stop();
+        glideTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(8), DispatcherPriority.Render, (_, _) => GlideTick(), ui);
+        glideTimer.Stop();
         // Cameras come and go (glasses plugged in, a webcam): the list and the camera in use are kept current.
         watchTimer = new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Background, (_, _) => RefreshCameras(), ui);
         watchTimer.Stop();
@@ -406,6 +411,8 @@ public sealed class HandTracking
         gestures.Reset(waitForOpen: true);
         palms.Reset();
         wheel.Reset();
+        glide.Reset();
+        glideTimer.Stop();
         headAims = false;
         detector?.Reset();
     }
@@ -487,6 +494,8 @@ public sealed class HandTracking
         gestures.Scrolls = store.S.HandScroll && !asking;
         HandGesturesPhase before = gestures.Phase;
         bool wasPinched = gestures.IsPinched;
+        wheel.WithHand = store.S.HandScrollWithHand;
+        glide.Frame(frame.TimeMs);
         List<HandEvent> events = gestures.Update(input, frame.TimeMs);
         NotePinch(before, wasPinched, input, frame.TimeMs);
         foreach (HandEvent e in events) Act(e, look, air);
@@ -542,18 +551,18 @@ public sealed class HandTracking
         switch (e.Kind)
         {
             case HandEventKind.Aim:
-                if (air)
+                // When the head aims, the 30 a second timer does it, so the pointer is as smooth as the head.
+                if (look) break;
+                glide.Aim(e.Angles, HandCamera.Now);
+                if (!glideTimer.IsEnabled)
                 {
-                    (double u, double v) = HandAirBox.Shares(e.Angles);
-                    host.PlacePointer(u, v);
-                }
-                else if (!look)
-                {
-                    // When the head aims, the 30 a second timer does it, so the pointer is as smooth as the head.
-                    host.AimPointer(e.Angles.YawDeg, e.Angles.PitchDeg);
+                    // At rest until now, so nothing else puts it there: the first one is simply placed.
+                    if (!glide.Busy) PutPointer(e.Angles, air);
+                    glideTimer.Start();
                 }
                 break;
             case HandEventKind.Press:
+                Arrive(air);
                 if (run != null) CalibrationPinch(e.Angles);
                 else if (state.HandsSettingReach) ReachPinch(e.Angles, air);
                 else
@@ -563,17 +572,52 @@ public sealed class HandTracking
                 }
                 break;
             case HandEventKind.Scroll:
-                (int up, int right) = wheel.Turn(e.Angles);
-                if (up != 0 || right != 0) host.PointerWheel(up, right);
+                glide.Scroll(e.Angles, HandCamera.Now);
+                glideTimer.Start();
                 break;
             case HandEventKind.Release:
+                Arrive(air);
                 LetGo();
                 break;
             case HandEventKind.HandLost:
                 anchor.Reset();
                 filter.Reset();
+                glide.Reset();
                 break;
         }
+    }
+
+    private void PutPointer(HandAngles to, bool air)
+    {
+        if (air)
+        {
+            (double u, double v) = HandAirBox.Shares(to);
+            host.PlacePointer(u, v);
+        }
+        else host.AimPointer(to.YawDeg, to.PitchDeg);
+    }
+
+    /// <summary>A button goes down or up exactly where the gesture put the pointer, not somewhere on the way there.</summary>
+    private void Arrive(bool air)
+    {
+        if (glide.Arrive() is HandAngles to) PutPointer(to, air);
+    }
+
+    private void GlideTick()
+    {
+        if (!running || camera is not HandCamera cam)
+        {
+            glideTimer.Stop();
+            return;
+        }
+        (HandAngles? aim, HandAngles scroll) = glide.Step(HandCamera.Now);
+        if (aim is HandAngles to && store.S.HandAim != HandAim.LookAndPinch) PutPointer(to, cam.Facing);
+        if (scroll != HandAngles.Zero)
+        {
+            (int up, int right) = wheel.Turn(scroll);
+            if (up != 0 || right != 0) host.PointerWheel(up, right);
+        }
+        if (!glide.Busy) glideTimer.Stop();
     }
 
     /// <summary>The person's own hand as the detector has it, which way it faces the camera, and how far it is turned

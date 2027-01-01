@@ -66,7 +66,7 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   floating screens on the desktop, for the pointer. Below suits a laptop under the glasses' screens. Checked by sums;
   not yet with glasses.
 - **Only the glasses, with the PC's own screen off**: windows left on the glasses' own display, which the Space covers, are
-  moved to the main display about once a second, and the pointer is kept off it.
+  moved to the main display about once a second, and the pointer is held off it (not when that display sits between other screens: then it is put back within a quarter of a second).
   **Use only the glasses** (Settings, Screens) turns off every screen of the PC's own, a monitor as well as a laptop's
   built-in one. Both work for a tester with an XBX A01+, on a laptop and on a PC with monitors.
 - **Recentre and height**: Recentre brings the screens to where you look, up and down as well as sideways, as on the Steam
@@ -112,7 +112,8 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   can open aim a hand ray. The gestures are the same for both, as Pierre Zammit asked: pinch and let go clicks, pinch and
   move scrolls, pinch and hold still for a moment then move drags, one palm closed and opened twice recentres, and both
   palms closed and opened together open the launcher. A switch in Settings, Hands puts the older pinch and move to drag
-  back. Checked on test pictures of hands, not yet with a live camera. It runs Google's MediaPipe hand models on the PC, with ONNX Runtime; the picture never leaves the PC.
+  back. Scrolling goes the way the mouse wheel does when pressed in (hand down,
+  further down the page); **The page follows your hand** turns it round. A tester uses all of them with a laptop's own camera. It runs Google's MediaPipe hand models on the PC, with ONNX Runtime; the picture never leaves the PC.
   Seen working: the air trackpad with a Logitech C920 webcam. Not yet tried: the hand ray and the glasses' cameras.
 - **Another computer in these glasses** (the menu and the control panel): another computer's desktop as one
   of the floating screens, streamed with Moonlight's protocol from Apollo, Sunshine or Pocket XR for Windows on that
@@ -150,7 +151,7 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
 - PC screens and the host use Moonlight's stream core, `native/moonlight` (moonlight-common-c, GPL-3.0), built into
   `moonlight-pxr.dll` with Zig's C compiler by `native/moonlight/build.ps1`.
 
-What is new in each version: [docs/release-notes-0.4.39.md](docs/release-notes-0.4.39.md) and the notes beside it.
+What is new in each version: [docs/release-notes-0.4.40.md](docs/release-notes-0.4.40.md) and the notes beside it.
 
 ## Build
 

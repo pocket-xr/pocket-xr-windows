@@ -10,6 +10,7 @@ using Windows.Devices.Enumeration;
 using Windows.Graphics.Imaging;
 using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
+using Windows.Media.Devices;
 using Windows.Media.MediaProperties;
 
 namespace PocketXR.Hands;
@@ -101,6 +102,10 @@ public sealed class HandCamera
     private SoftwareBitmap? latest;
     private volatile bool stopped;
     private bool dark;
+    /// <summary>The camera's own choice to slow down in dim light was turned off, and is turned on again when it is let go.</summary>
+    private bool putPriorityBack;
+    /// <summary>Pictures the camera has given since the last line in the log.</summary>
+    private int framesIn;
 
     private HandCamera(HandCameraDevice device, HandDetector detector)
     {
@@ -171,6 +176,22 @@ public sealed class HandCamera
                 Log.P($"hands: {device.Name} kept its own picture size ({e.Message})");
             }
         }
+        // In a dim room a camera may halve its pictures to light each one for longer. A hand needs the pictures more.
+        string steady = "";
+        try
+        {
+            ExposurePriorityVideoControl priority = c.VideoDeviceController.ExposurePriorityVideoControl;
+            if (priority.Supported && priority.Enabled)
+            {
+                priority.Enabled = false;
+                putPriorityBack = true;
+                steady = ", its rate kept up in dim light";
+            }
+        }
+        catch (Exception e)
+        {
+            Log.P($"hands: {device.Name} keeps its own exposure ({e.Message})");
+        }
         MediaFrameReader r = c.CreateFrameReaderAsync(source, MediaEncodingSubtypes.Bgra8).AsTask().GetAwaiter().GetResult();
         r.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
         r.FrameArrived += FrameArrived;
@@ -181,7 +202,7 @@ public sealed class HandCamera
         MediaFrameReaderStartStatus status = r.StartAsync().AsTask().GetAwaiter().GetResult();
         if (status != MediaFrameReaderStartStatus.Success) throw new InvalidOperationException($"it would not start ({status})");
         var f = source.CurrentFormat;
-        Log.P($"hands: opened {device.Name}, {f.VideoFormat.Width} x {f.VideoFormat.Height} {f.Subtype}, " +
+        Log.P($"hands: opened {device.Name}, {f.VideoFormat.Width} x {f.VideoFormat.Height} {f.Subtype} at {(f.FrameRate.Denominator > 0 ? (double)f.FrameRate.Numerator / f.FrameRate.Denominator : 0):0.#} a second{steady}, " +
               (Facing ? "facing the person, mirrored" : $"taken as {FovDeg:0} degrees wide"));
     }
 
@@ -207,6 +228,11 @@ public sealed class HandCamera
                     r.StopAsync().AsTask().Wait(3000);
                     r.Dispose();
                 }
+                if (c != null && putPriorityBack)
+                {
+                    try { c.VideoDeviceController.ExposurePriorityVideoControl.Enabled = true; }
+                    catch (Exception e) { Log.P($"hands: {device.Name}'s exposure was not put back ({e.Message})"); }
+                }
                 c?.Dispose();
             }
             catch (Exception e)
@@ -228,6 +254,7 @@ public sealed class HandCamera
         using MediaFrameReference? frame = sender.TryAcquireLatestFrame();
         SoftwareBitmap? bitmap = frame?.VideoMediaFrame?.SoftwareBitmap;
         if (bitmap == null) return;
+        Interlocked.Increment(ref framesIn);
         SoftwareBitmap copy = bitmap.BitmapPixelFormat == BitmapPixelFormat.Bgra8
             ? SoftwareBitmap.Copy(bitmap)
             : SoftwareBitmap.Convert(bitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
@@ -263,8 +290,9 @@ public sealed class HandCamera
             double now = Now;
             using (bitmap)
             {
-                // A 60 a second camera is taken at 30.
-                if (now - lastUsed < 30) continue;
+                // A 60 a second camera is taken at 30. Well under a 30 a second camera's 33 ms, as its pictures do not
+                // come evenly: up to 0.4.39 the limit was 30 ms, and each that came a little early was thrown away.
+                if (now - lastUsed < 22) continue;
                 lastUsed = now;
                 int w = bitmap.PixelWidth, h = bitmap.PixelHeight, stride = w * 4;
                 if (pixels.Length != stride * h) pixels = new byte[stride * h];
@@ -297,7 +325,7 @@ public sealed class HandCamera
                 if (now - reportStart >= 10_000)
                 {
                     double seconds = (now - reportStart) / 1000;
-                    Log.P($"hands: {detections / seconds:0.0} detections a second at {w} x {h}, {totalMs / Math.Max(detections, 1):0} ms each " +
+                    Log.P($"hands: {detections / seconds:0.0} detections a second of the camera's {Interlocked.Exchange(ref framesIn, 0) / seconds:0.0}, at {w} x {h}, {totalMs / Math.Max(detections, 1):0} ms each " +
                           $"(palm search on {palms}), {(double)seen / Math.Max(detections, 1):0.0} hands a frame, picture light {light:0} of 255 (spread {spread:0})");
                     detections = seen = palms = 0;
                     totalMs = 0;

@@ -503,8 +503,9 @@ public sealed class HandGestures
 }
 
 /// <summary>
-/// A scrolling hand's movement as turns of the mouse wheel, in Windows' units (120 a notch). The page goes with the
-/// hand, as on a touch screen: hand up, page up.
+/// A scrolling hand's movement as turns of the mouse wheel, in Windows' units (120 a notch). The hand moves
+/// towards what it wants to see, as with the mouse wheel pressed in: hand up, towards the top. With [WithHand] the page
+/// goes with the hand instead, as on a touch screen.
 /// </summary>
 public sealed class HandWheel
 {
@@ -517,11 +518,14 @@ public sealed class HandWheel
     public const int Step = 30;
     private double up, right;
 
+    public bool WithHand { get; set; }
+
     /// <summary>The turns to send now: [Up] positive scrolls towards the top, [Right] positive towards the right.</summary>
     public (int Up, int Right) Turn(HandAngles moved)
     {
-        up -= moved.PitchDeg * UnitsPerDeg;
-        right += moved.YawDeg * UnitsPerDeg;
+        double way = WithHand ? -1 : 1;
+        up += way * moved.PitchDeg * UnitsPerDeg;
+        right -= way * moved.YawDeg * UnitsPerDeg;
         return (Take(ref up), Take(ref right));
     }
 

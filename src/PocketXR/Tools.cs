@@ -254,6 +254,45 @@ public static class Tools
         return 0;
     }
 
+    /// <summary>--pointer-fence: holds the pointer on the display it is on (Pointer.Fence), pushes it hard at all four
+    /// edges as a mouse would, lets go, and puts it back where it was. Less than a second.</summary>
+    public static int PointerFenceTest()
+    {
+        List<DisplayInfo> all = Displays.List();
+        if (Pointer.Position is not (int x, int y) || all.Find(d => d.Contains(x, y)) is not DisplayInfo on)
+        {
+            Console.WriteLine("Windows does not say where the pointer is.");
+            return 1;
+        }
+        Console.WriteLine($"displays: {Displays.Describe(all)}");
+        int wrong = 0;
+        void Push(string when, bool fenced)
+        {
+            foreach ((string name, int dx, int dy) in new[] { ("left", -6000, 0), ("right", 6000, 0), ("up", 0, -6000), ("down", 0, 6000) })
+            {
+                Pointer.MoveTo(on, 0.5, 0.5);
+                Pointer.Nudge(dx, dy);
+                System.Threading.Thread.Sleep(40);
+                bool stayed = Pointer.Position is (int px, int py) && on.Contains(px, py);
+                Console.WriteLine($"{when}, pushed {name}: {Pointer.Position}, {(stayed ? "on" : "off")} its display");
+                if (fenced && !stayed) wrong++;
+            }
+        }
+        try
+        {
+            Push("free", false);
+            Pointer.Fence(new StrayWindows.Box(on.X, on.Y, on.X + on.Width, on.Y + on.Height));
+            Push("held", true);
+        }
+        finally
+        {
+            Pointer.Fence(null);
+            Pointer.MoveTo(x, y);
+        }
+        Console.WriteLine(wrong == 0 ? "ok: held inside at every edge" : $"{wrong} of 4 edges let it through");
+        return wrong == 0 ? 0 : 1;
+    }
+
     /// <summary>Hand tracking's detector on a picture file: the hand's 21 points, as 0 to 1 of the picture, run
     /// twice (the second time following the hand from the first, as it does from frame to frame).</summary>
     public static int HandsTest(string file)

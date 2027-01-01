@@ -510,12 +510,43 @@ public static class HandChecks
         lost.AddRange(Repeating(null, count: 20));
         Check.That(HandRun(lostG, from: 0, lost).Skip(7).SelectMany(f => f).SequenceEqual(new[] { HandEvent.HandLost }), "hand gestures: a hand lost in a pinch presses nothing");
 
-        // The wheel: with the hand, in quarter notches, nothing lost between them.
+        // The wheel: towards where the hand goes, in quarter notches, nothing lost between them; or with the hand.
         var wheel = new HandWheel();
         int up = 0;
         for (int i = 0; i < 100; i++) up += wheel.Turn(new HandAngles(0, 0.1)).Up;
-        Check.That(up == -570, $"hands: 10 degrees up turn the wheel 570 of 580 units down, the rest kept (got {up})");
-        Check.That(new HandWheel().Turn(new HandAngles(1, 0)) == (0, 30) && new HandWheel().Turn(new HandAngles(0, 0.3)) == (0, 0), "hands: a hand to the left shows what is to the right; a little is saved up");
+        Check.That(up == 570, $"hands: 10 degrees up turn the wheel 570 of 580 units up, the rest kept (got {up})");
+        Check.That(new HandWheel().Turn(new HandAngles(-1, 0)) == (0, 30) && new HandWheel().Turn(new HandAngles(0, 0.3)) == (0, 0), "hands: a hand to the right shows what is to the right; a little is saved up");
+        var touch = new HandWheel { WithHand = true };
+        Check.That(touch.Turn(new HandAngles(1, 0)) == (0, 30) && touch.Turn(new HandAngles(0, 1)) == (-30, 0), "hands: with the page following the hand both ways are the other way round");
+
+        // The glide between the camera's pictures: 18 a second, moved every 8 ms.
+        var glide = new HandGlide();
+        double largest = 0, last = 0, wheeled = 0;
+        int backwards = 0;
+        for (int ms = 0; ms <= 2000; ms += 1)
+        {
+            if (ms % 56 == 0 && ms <= 1680)
+            {
+                glide.Frame(ms);
+                glide.Aim(new HandAngles(ms * 0.01, 0), ms);
+                glide.Scroll(new HandAngles(0, 0.5), ms);
+            }
+            if (ms % 8 != 0) continue;
+            (HandAngles? aim, HandAngles part) = glide.Step(ms);
+            wheeled += part.PitchDeg;
+            if (aim is not HandAngles to) continue;
+            if (ms > 600) largest = Math.Max(largest, to.YawDeg - last);
+            if (to.YawDeg < last - 1e-9) backwards++;
+            last = to.YawDeg;
+        }
+        Check.That(Check.Near(glide.GapMs, 56, 1) && largest < 0.56 / 4 && backwards == 0, $"hands: a pointer moving half a degree a picture goes in small even steps (largest {largest:0.000})");
+        Check.That(Check.Near(last, 16.8, 1e-9) && Check.Near(wheeled, 15.5, 1e-9) && !glide.Busy, $"hands: and ends exactly there, the whole scroll done ({last}, {wheeled})");
+        glide.Aim(new HandAngles(20, 1), 2100);
+        glide.Step(2110);
+        Check.That(glide.Arrive() == new HandAngles(20, 1) && glide.Arrive() == null && glide.Step(2112).Aim == null, "hands: a click goes to its exact place first");
+        glide.Reset();
+        glide.Aim(new HandAngles(-9, 0), 9000);
+        Check.That(!glide.Busy, "hands: a hand that comes back starts where it is, with no sweep across");
     }
 
     private static void HandPalmGestureChecks()

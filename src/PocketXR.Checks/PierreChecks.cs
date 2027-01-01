@@ -10,6 +10,22 @@ public static class PierreChecks
 {
     public static void Run()
     {
+        // 1 January 2027: the pointer came out at the far side of the glasses for a moment when pushed over the edge.
+        StrayWindows.Box B(int x, int y, int w, int h) => new(x, y, x + w, y + h);
+        Check.That(PointerFence.Around(new[] { B(0, 0, 1920, 1080) }, B(1920, 0, 1920, 1080)) == B(0, 0, 1920, 1080), "pointer: one floating screen, the glasses' display beside it: held to the screen");
+        Check.That(PointerFence.Around(new[] { B(0, 0, 1920, 1080), B(1920, -1080, 1920, 1080), B(1920, 0, 1920, 1080) }, B(-3840, 0, 3840, 1080)) == B(0, -1080, 3840, 2160), "pointer: several screens: held to the box around them");
+        Check.That(PointerFence.Around(new[] { B(0, 0, 1920, 1080), B(3840, 0, 1920, 1080) }, B(1920, 0, 1920, 1080)) == null, "pointer: the glasses' display among the screens: no box can do it");
+        Check.That(PointerFence.Around(new[] { B(0, 0, 1920, 1080) }, B(0, 0, 1920, 1080)) == null && PointerFence.Around(System.Array.Empty<StrayWindows.Box>(), B(0, 0, 1, 1)) == null, "pointer: a mirrored display, or no screens: no box");
+
+        // The artificial horizon's three angles, each on its own and together.
+        foreach ((double yaw, double pitch, double roll) in new[] { (0.0, 0.0, 20.0), (0, 0, -35), (50, 0, 0), (0, 25, 0), (120, -30, 15), (-70, 40, -60) })
+        {
+            double r = System.Math.PI / 180;
+            Quat q = Quat.AboutY(yaw * r) * Quat.AboutX(pitch * r) * Quat.AboutZ(-roll * r);
+            (double y, double p) = HeadMath.YawPitchDeg(q);
+            Check.That(Check.Near(y, yaw, 1e-6) && Check.Near(p, pitch, 1e-6) && Check.Near(HeadMath.RollDeg(q), roll, 1e-6), $"horizon: turn {yaw}, pitch {pitch}, roll {roll} come back (got {y:0.0}, {p:0.0}, {HeadMath.RollDeg(q):0.0})");
+        }
+
         // Portrait screens, by number.
         var s = new SpaceSettings();
         Check.That(s.PortraitScreens == 0 && !s.IsPortrait(0), "no screen is portrait at first");
