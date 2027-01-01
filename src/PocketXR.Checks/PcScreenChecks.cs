@@ -8,6 +8,14 @@ public static class PcScreenChecks
 {
     public static void Run()
     {
+        // PC helper protocol v2: the shared test vector (pocket-xr's pc-helper/PROTOCOL-V2.md).
+        const string v2Token = "0123456789abcdef0123456789abcdef";
+        Check.That(HelperProtocolV2.TokenId(v2Token) == "3eb1bd439947eb762998e566ccc2e099c791118b2f40579cc4f7da2b5061b7f9", "helper v2: token id");
+        Check.That(HelperProtocolV2.Sign(v2Token, "00112233445566778899aabbccddeeff", "{\"op\":\"status\"}") ==
+            "7b5aa916a838a81cbd3415c3357c4dc0a3b964540b6dce70c7ab6ab975b092f8", "helper v2: signature");
+        Check.That(HelperProtocolV2.Same("ab", "AB") && !HelperProtocolV2.Same("ab", "ac") && !HelperProtocolV2.Same(null, "ab"), "helper v2: compare");
+        Check.That(HelperProtocolV2.Nonce().Length == 32, "helper v2: nonce is 16 bytes in hex");
+
         // Addresses as typed.
         Check.That(PcScreenLogic.ParseAddress("192.168.1.20") == ("192.168.1.20", 47989), "a bare address takes the usual port");
         Check.That(PcScreenLogic.ParseAddress(" 192.168.1.20:48989 ") == ("192.168.1.20", 48989), "an address with a port");
