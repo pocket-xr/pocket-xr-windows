@@ -157,7 +157,7 @@ public static class SettingsHands
         own.Add(() =>
         {
             how.Text = Trackball(store, state)
-                ? "As in a mirror. Start each push near the middle. The dot is the spot on your hand that moves the pointer."
+                ? "As in a mirror. Push from anywhere in the picture. The dot is the spot on your hand that moves the pointer."
                 : "As in a mirror. The box is the whole screen: keep your hand inside it. The dot is the spot on your hand that moves the pointer.";
             light.Text = state.HandsRunning ? "The camera's light is on while hands are running." : "Start hands to see the picture.";
             view.InvalidateVisual();
@@ -175,7 +175,7 @@ public static class SettingsHands
     {
         HandFriction[] levels = HandFrictionExt.AllCases;
         UIElement line = Kit.Divider();
-        var friction = new SettingsRow("Friction", "How soon the pointer stops rolling. Low rolls furthest.",
+        var friction = new SettingsRow("Friction", "How soon a rolling pointer stops by itself. Low rolls furthest.",
             new Segmented(b, "Friction", new[] { "Low", "Medium", "High" }, () => Array.IndexOf(levels, store.S.HandFriction),
                 i => store.Update(s => s.HandFriction = levels[i])));
         StackPanel card = Kit.Card("Moving the pointer",
@@ -183,7 +183,7 @@ public static class SettingsHands
                 (SpaceSettings.HandSpeedRange.LowerBound * 100, SpaceSettings.HandSpeedRange.UpperBound * 100), 10, v => $"{Math.Round(v)}%"),
             Kit.Note("Higher moves the pointer further for the same move of your hand, so you can stay well inside the camera's view. It also shows more of your hand's shake."),
             Kit.Divider(),
-            SettingsParts.ToggleRow(b, "Trackball", "Your hand pushes the pointer along instead of showing where it goes. Close your hand or take it out of view while it moves and the pointer rolls on. Then open it near the middle to push again or to stop it.",
+            SettingsParts.ToggleRow(b, "Trackball", "Your hand pushes the pointer instead of showing where it goes. Move slowly for fine moves and the pointer stops when you do. A quick push makes it roll on. Move your hand the other way to slow it down, or sideways to turn it. A pinch stops it.",
                 () => store.S.HandTrackball, v => store.Update(s => s.HandTrackball = v)),
             line, friction);
         b.Add(() =>

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace PocketXR.Core;
 
@@ -14,113 +13,143 @@ public static class HandFrictionExt
     {
         "low" => HandFriction.Low, "medium" => HandFriction.Medium, "high" => HandFriction.High, _ => null,
     };
-    /// <summary>The time in which the speed falls to about a third. A flick of 60 degrees a second rolls that many
-    /// seconds of it: 60, 27 and 12 degrees, where the whole screen is 40 wide.</summary>
-    public static double RollMs(this HandFriction f) => f switch { HandFriction.Low => 1000, HandFriction.High => 200, _ => 450 };
+    /// <summary>The time in which a rolling pointer's speed falls to about a third. Let go at 60 degrees a second it
+    /// goes on for about 46, 24 and 12 degrees, where the whole screen is 40 wide.</summary>
+    public static double RollMs(this HandFriction f) => f switch { HandFriction.Low => 1000, HandFriction.High => 250, _ => 500 };
 }
 
 /// <summary>
 /// The air trackpad as a trackball (asked by Pierre Zammit, 1 January 2027, as Steam Input does for the Deck's
-/// trackpads): the pointer goes by how far the hand moves and not by where it is, and when the hand lets go while it
-/// moves (it closes, or leaves the camera's picture) the pointer rolls on and slows down. So the hand can go back and
-/// push again, and never has to reach the picture's edge. In the angles the gestures work in (HandAirBox), kept on the
-/// screen.
+/// trackpads). The hand pushes the pointer: it goes by how the hand moves and not by where it is.
+///
+/// A finger lets a trackpad's ball go by lifting, and a hand in the air has nothing to lift from. Closing it or taking
+/// it out of the picture did that in 0.4.41, and was too much work. So the speed decides: a slow hand carries the
+/// pointer exactly and it stops when the hand does, and a quick push sends it rolling. While it rolls a hand that stops
+/// leaves it alone, and one that moves against it or across it slows it or turns it, as a force would. The way back
+/// from a push is slower than the push, so it costs little.
+///
+/// In the angles the gestures work in (HandAirBox), kept on the screen.
 /// </summary>
 public sealed class HandTrackball
 {
-    /// <summary>Slower than this when it lets go, the hand was putting the pointer somewhere: it stays there.</summary>
-    public const double FlickDegS = 15;
-    public const double FastestDegS = 400, StopDegS = 1.5;
-    /// <summary>The speed is taken over the hand's last moments, as one picture's step is too rough.</summary>
-    public const double SpeedOverMs = 120;
+    /// <summary>Up to this speed (degrees a second at 100% sensitivity) the hand carries the pointer; above it, it rolls.</summary>
+    public const double CarryDegS = 15;
+    /// <summary>A hand slower than this is still: the points' own shake must not creep.</summary>
+    public const double StillDegS = 0.6;
+    public const double FastestDegS = 400;
+    /// <summary>A slow hand moves the pointer a little over half as far as a quick one, for the last few pixels.</summary>
+    public const double SlowGain = 0.55, SlowDegS = 8, QuickDegS = 40;
+    /// <summary>How soon a carried pointer takes the hand's speed: this evens out the camera's pictures.</summary>
+    private const double CarryS = 0.04;
+    /// <summary>A push against or across a rolling pointer, as a share of its own speed added each second.</summary>
+    private const double Force = 7;
+    /// <summary>A hand that still goes along, only slower, is slowing it down on purpose: how much of the difference goes each second.</summary>
+    private const double Drag = 4;
+    /// <summary>A hand that has just come into the picture is on its way to its place, and pushes nothing for this long.</summary>
+    public const double SettleMs = 130;
     /// <summary>A hand further than this from where it just was is another hand, or was seen wrongly.</summary>
     public const double JumpDeg = 14;
 
     public HandAngles At { get; private set; }
     public HandFriction Friction { get; set; } = HandFriction.Medium;
     public double Speed { get; set; } = 1;
-    public bool Rolling => velocity != HandAngles.Zero;
+    /// <summary>False while something is dragged: the pointer is then only carried, so it can be put down where it should go.</summary>
+    public bool Rolls { get; set; } = true;
     public bool Touching => hand != null;
-    private HandAngles velocity;
+    /// <summary>It moves, or is about to.</summary>
+    public bool Moving => velocity != HandAngles.Zero || push != HandAngles.Zero;
+
+    private HandAngles velocity, push, lastStep;
     private HandAngles? hand;
-    private double rolledMs;
-    private readonly List<(double T, HandAngles At)> trail = new();
+    private double handMs, sinceMs, pushUntilMs, rolledMs;
 
     /// <summary>The pointer is here (the mouse may have moved it since).</summary>
-    public void Place(HandAngles at)
-    {
-        At = Kept(at);
-        trail.Clear();
-    }
+    public void Place(HandAngles at) => At = Kept(at);
 
-    /// <summary>The open hand is at [now]. The first time it only takes hold, and stops a rolling ball.</summary>
+    /// <summary>A picture with the open hand at [now]. The first one only takes hold.</summary>
     public void Touch(HandAngles now, double timeMs)
     {
-        velocity = HandAngles.Zero;
-        if (hand is HandAngles was && now.Distance(was) <= JumpDeg)
+        double dt = timeMs - handMs;
+        if (hand is not HandAngles was || now.Distance(was) > JumpDeg)
         {
-            At = Kept(At + (now - was).Scaled(Speed));
-            trail.Add((timeMs, now));
-            trail.RemoveAll(p => p.T < timeMs - SpeedOverMs);
+            (hand, handMs, sinceMs) = (now, timeMs, timeMs);
+            push = lastStep = HandAngles.Zero;
+            return;
+        }
+        if (dt <= 0) return;
+        HandAngles step = (now - was).Scaled(1000 / dt);
+        // Two pictures' worth: one alone is too rough to throw by.
+        HandAngles mean = (step + lastStep).Scaled(0.5);
+        (hand, handMs, lastStep) = (now, timeMs, step);
+        double size = Size(mean);
+        push = size < StillDegS || timeMs - sinceMs < SettleMs ? HandAngles.Zero
+            : mean.Scaled(Gain(size) * Speed * Math.Min(1, FastestDegS / size));
+        if (!Moving) rolledMs = timeMs;
+        pushUntilMs = timeMs + Math.Clamp(dt, HandGlide.MinGapMs, HandGlide.MaxGapMs) * 1.3;
+    }
+
+    /// <summary>The hand has the pointer held still, for a pinch: this stops it.</summary>
+    public void Hold(HandAngles now, double timeMs)
+    {
+        velocity = push = lastStep = HandAngles.Zero;
+        (hand, handMs) = (now, timeMs);
+    }
+
+    /// <summary>The hand closed or went out of the picture: a rolling pointer rolls on.</summary>
+    public void Lift()
+    {
+        hand = null;
+        push = lastStep = HandAngles.Zero;
+    }
+
+    /// <summary>Moves on to [timeMs]. True when the pointer moved.</summary>
+    public bool Roll(double timeMs)
+    {
+        double dt = Math.Min((timeMs - rolledMs) / 1000, 0.1);
+        if (dt <= 0 || !Moving) return false;
+        rolledMs = timeMs;
+        // No new picture when one was due: nobody knows what the hand does now.
+        if (timeMs > pushUntilMs) push = HandAngles.Zero;
+        double carry = CarryDegS * Speed, speed = Size(velocity), pushed = Size(push);
+        HandAngles before = velocity;
+        HandAngles way = speed > 0 ? velocity.Scaled(1 / speed) : HandAngles.Zero;
+        double along = push.YawDeg * way.YawDeg + push.PitchDeg * way.PitchDeg;
+        if (!Rolls || (speed <= carry && pushed <= carry))
+        {
+            velocity += (push - velocity).Scaled(1 - Math.Exp(-dt / CarryS));
+            if (push == HandAngles.Zero && Size(velocity) < 0.3) velocity = HandAngles.Zero;
+        }
+        else if (speed <= carry || along >= speed)
+        {
+            velocity = push;
         }
         else
         {
-            trail.Clear();
-            trail.Add((timeMs, now));
+            HandAngles across = push - way.Scaled(along);
+            double change = along < 0 ? along * Force : along > 0 ? -(speed - along) * Drag : 0;
+            velocity += across.Scaled(Force * dt) + way.Scaled(change * dt);
+            velocity = velocity.Scaled(Math.Exp(-dt * 1000 / Friction.RollMs()));
         }
-        hand = now;
-    }
-
-    /// <summary>The hand has the pointer held still, for a pinch: it moves nothing, and no roll comes of it.</summary>
-    public void Hold(HandAngles now)
-    {
-        velocity = HandAngles.Zero;
-        trail.Clear();
-        hand = now;
-    }
-
-    /// <summary>The hand closed or went out of the picture.</summary>
-    public void Lift(double timeMs)
-    {
-        if (hand == null) return;
-        hand = null;
-        if (trail.Count >= 2)
-        {
-            (double t, HandAngles at) = trail[0];
-            (double t2, HandAngles at2) = trail[^1];
-            // A hand that had stopped, or was last seen long ago, does not throw.
-            if (t2 - t >= 25 && timeMs - t2 <= SpeedOverMs)
-            {
-                HandAngles v = (at2 - at).Scaled(1000 / (t2 - t) * Speed);
-                double size = v.Distance(HandAngles.Zero);
-                if (size >= FlickDegS * Speed) velocity = size > FastestDegS ? v.Scaled(FastestDegS / size) : v;
-            }
-        }
-        trail.Clear();
-        rolledMs = timeMs;
-    }
-
-    /// <summary>Rolls on to [timeMs]. True when the pointer moved.</summary>
-    public bool Roll(double timeMs)
-    {
-        if (!Rolling || timeMs <= rolledMs) return false;
-        double tau = Friction.RollMs(), dt = timeMs - rolledMs;
-        rolledMs = timeMs;
-        double left = Math.Exp(-dt / tau);
-        HandAngles wanted = At + velocity.Scaled(tau / 1000 * (1 - left));
+        HandAngles wanted = At + (before + velocity).Scaled(dt / 2), was = At;
         At = Kept(wanted);
         // An edge stops it that way; along the edge it rolls on.
-        velocity = new HandAngles(wanted.YawDeg != At.YawDeg ? 0 : velocity.YawDeg * left, wanted.PitchDeg != At.PitchDeg ? 0 : velocity.PitchDeg * left);
-        if (velocity.Distance(HandAngles.Zero) < StopDegS) velocity = HandAngles.Zero;
-        return true;
+        velocity = new HandAngles(wanted.YawDeg != At.YawDeg ? 0 : velocity.YawDeg, wanted.PitchDeg != At.PitchDeg ? 0 : velocity.PitchDeg);
+        return At != was;
     }
 
     public void Stop()
     {
+        Lift();
         velocity = HandAngles.Zero;
-        hand = null;
-        trail.Clear();
     }
+
+    private static double Gain(double degS)
+    {
+        double x = Math.Clamp((degS - SlowDegS) / (QuickDegS - SlowDegS), 0, 1);
+        return SlowGain + (1 - SlowGain) * x * x * (3 - 2 * x);
+    }
+
+    private static double Size(HandAngles a) => a.Distance(HandAngles.Zero);
 
     private static HandAngles Kept(HandAngles a) => new(
         Math.Clamp(a.YawDeg, -HandAirBox.WidthDeg / 2, HandAirBox.WidthDeg / 2),
