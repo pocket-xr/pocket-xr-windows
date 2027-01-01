@@ -114,6 +114,10 @@ public static class HeadMath
         double pitch = Math.Asin(Clamp(f.Y, -1, 1)) * DegPerRad;
         return (yaw, pitch);
     }
+
+    /// <summary>How far [q] leans sideways, degrees, to the right positive: 0 with the eyes level, whatever way it points.</summary>
+    public static double RollDeg(Quat q) =>
+        Math.Atan2(-q.Rotate(new Vec3(1, 0, 0)).Y, q.Rotate(new Vec3(0, 1, 0)).Y) * DegPerRad;
 }
 
 /// <summary>

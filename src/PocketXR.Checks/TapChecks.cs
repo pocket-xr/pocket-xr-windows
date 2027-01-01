@@ -16,7 +16,7 @@ public static class TapChecks
     /// each time in tapsAt, the frame ringing at ringG for ringS after it; the runs reported.</summary>
     private static List<int> Run(double seconds, Func<double, Vec3>? accel = null, Func<double, Vec3>? gyro = null,
         double[]? tapsAt = null, double tapG = 2.0, double tapS = 0.004, double t0 = 100.0, double ringG = 0.1, double ringS = 0.04,
-        List<string>? lines = null, int sensitivity = 100, double[]? buttonsAt = null)
+        List<string>? lines = null, int sensitivity = 100, double[]? buttonsAt = null, double? restAt = null, double? restOverAt = null)
     {
         var got = new List<int>();
         var tp = new GlassesTaps(got.Add, lines == null ? null : lines.Add, sensitivity);
@@ -33,6 +33,8 @@ public static class TapChecks
             }
             Vec3 w = gyro?.Invoke(t) ?? Vec3.Zero;
             if (buttonsAt != null && buttonsAt.Any(at => at <= t && t < at + 1 / Hz)) tp.Button();
+            if (restAt is double ra && Math.Abs(t - ra) < 0.5 / Hz) tp.Rest();
+            if (restOverAt is double ro && Math.Abs(t - ro) < 0.5 / Hz) tp.RestOver();
             tp.Feed(t0 + t, new Vec3(Rad(w.X), Rad(w.Y), Rad(w.Z)), new Vec3(ax, ay, az) * GlassesTaps.G);
         }
         return got;
@@ -48,6 +50,11 @@ public static class TapChecks
         var three = Run(2.5, tapsAt: new[] { 1.0, 1.3, 1.6 });
         Check.That(Is(three, 3), $"three taps are a run of 3 {Show(three)}");
         Check.That(Run(2.5, tapsAt: new[] { 1.0 }).Count == 0, "one tap does nothing");
+        // Calibrating (Pierre Zammit's log, 1 January 2027): laid down, picked up at 10 s, put on; taps count again after.
+        Func<double, Vec3> pickUp = t => new Vec3(t >= 10 && t < 11 ? 120 : 0, 0, 0);
+        var calibrated = Run(20, gyro: pickUp, restAt: 1, restOverAt: 6, tapsAt: new[] { 2.0, 2.3, 2.6, 8.0, 8.25, 13.0, 13.3, 17.0, 17.25 });
+        Check.That(Is(calibrated, 2), $"taps: nothing counts while the glasses are off to calibrate or being put back on {Show(calibrated)}");
+        Check.That(Is(Run(70, restAt: 1, restOverAt: 2, tapsAt: new[] { 50.0, 50.25, 65.0, 65.25 }), 2), "taps: never picked up, they count again after a minute");
         Check.That(Run(3.0, tapsAt: new[] { 1.0, 1.25, 1.5, 1.75 }).Count == 0, "four taps do nothing");
         Check.That(Run(3.0, tapsAt: new[] { 1.0, 1.9 }).Count == 0, "taps too far apart are not a run");
 

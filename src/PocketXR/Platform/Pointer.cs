@@ -21,6 +21,40 @@ public static class Pointer
     public static void MoveTo(DisplayInfo d, double u, double v) =>
         SetCursorPos(d.X + (int)Math.Round((d.Width - 1) * Math.Clamp(u, 0, 1)), d.Y + (int)Math.Round((d.Height - 1) * Math.Clamp(v, 0, 1)));
 
+    /// <summary>The box the pointer is held in now, by Fence.</summary>
+    private static StrayWindows.Box? fenced;
+
+    /// <summary>
+    /// Holds the pointer inside [box], or lets it go with null. Windows drops the hold whenever another window comes to
+    /// the front, so this is called again and again. A program that holds the pointer itself (a game) is left alone.
+    /// </summary>
+    public static void Fence(StrayWindows.Box? box)
+    {
+        if (box == null && fenced == null) return;
+        if (!GetClipCursor(out NativeRect now)) return;
+        int x = GetSystemMetrics(76), y = GetSystemMetrics(77);
+        bool free = now.Left <= x && now.Top <= y && now.Right >= x + GetSystemMetrics(78) && now.Bottom >= y + GetSystemMetrics(79);
+        bool ours = fenced is StrayWindows.Box f && Same(now, f);
+        if (box is StrayWindows.Box b)
+        {
+            if (Same(now, b) || !(free || ours)) return;
+            var r = new NativeRect { Left = b.Left, Top = b.Top, Right = b.Right, Bottom = b.Bottom };
+            bool held = ClipCursor(ref r);
+            if (fenced != b) Log.P(held ? $"pointer: kept to {b.Left},{b.Top} to {b.Right},{b.Bottom}, off the glasses' own display" : "pointer: Windows would not keep it off the glasses' own display");
+            fenced = b;
+        }
+        else
+        {
+            if (ours) ClipCursor(IntPtr.Zero);
+            fenced = null;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    private static bool Same(NativeRect r, StrayWindows.Box b) => r.Left == b.Left && r.Top == b.Top && r.Right == b.Right && r.Bottom == b.Bottom;
+
     /// <summary>Presses or lets go of the left mouse button where the pointer is (hand tracking's pinch). Windows
     /// does not let it reach a window run as administrator.</summary>
     public static void Button(bool down)
@@ -28,6 +62,10 @@ public static class Pointer
         var input = new MouseInput { Type = 0, Flags = down ? 0x0002u : 0x0004u };
         SendInput(1, new[] { input }, Marshal.SizeOf<MouseInput>());
     }
+
+    /// <summary>Moves the pointer as a mouse does, from where it is (Windows' own speed setting applies).</summary>
+    public static void Nudge(int dx, int dy) =>
+        SendInput(1, new[] { new MouseInput { Type = 0, Flags = 0x0001u, Dx = dx, Dy = dy } }, Marshal.SizeOf<MouseInput>());
 
     /// <summary>Turns the mouse wheel where the pointer is, 120 a notch: [up] towards the top, [right] sideways.</summary>
     public static void Wheel(int up, int right)
@@ -54,6 +92,14 @@ public static class Pointer
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, MouseInput[] inputs, int size);
 
+    [DllImport("user32.dll")]
+    private static extern bool ClipCursor(ref NativeRect r);
+    [DllImport("user32.dll")]
+    private static extern bool ClipCursor(IntPtr none);
+    [DllImport("user32.dll")]
+    private static extern bool GetClipCursor(out NativeRect r);
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int which);
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out NativePoint p);
     [DllImport("user32.dll")]

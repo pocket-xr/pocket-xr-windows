@@ -184,7 +184,8 @@ public static class SettingsHands
             if (scrolls)
             {
                 yield return Gesture(HandsGlyphKind.Scroll, "Pinch and move",
-                    "Scrolls, up and down or sideways. The page goes with your hand, as on a touch screen.");
+                    store.S.HandScrollWithHand ? "Scrolls, up and down or sideways. The page goes with your hand, as on a touch screen."
+                        : "Scrolls, up and down or sideways. Move down to go down the page.");
                 yield return Kit.Divider();
             }
             yield return Gesture(HandsGlyphKind.Drag, scrolls ? "Pinch, hold still for a moment, then move" : "Pinch and move",
@@ -199,9 +200,15 @@ public static class SettingsHands
             yield return SettingsParts.ToggleRow(own, "Scroll by pinching and moving", "Off, a pinch that moves drags at once and nothing scrolls, as in earlier versions.",
                 () => store.S.HandScroll, v => store.Update(s => s.HandScroll = v));
             yield return Kit.Divider();
-            yield return Kit.Note("These are the same for the glasses' camera and a camera that faces you. They are new and have not been tried with a live camera yet.");
+            if (scrolls)
+            {
+                yield return SettingsParts.ToggleRow(own, "The page follows your hand", "Scrolls the other way: your hand carries the page, as a finger does on a touch screen.",
+                    () => store.S.HandScrollWithHand, v => store.Update(s => s.HandScrollWithHand = v));
+                yield return Kit.Divider();
+            }
+            yield return Kit.Note("These are the same for the glasses' camera and a camera that faces you. They work for a tester with a laptop's own camera. The glasses' camera has not been tried yet.");
         }
-        return SettingsParts.LiveCard(b, "What your hands do", () => (state.HandsFacing, store.S.HandAim, store.S.HandScroll), Rows);
+        return SettingsParts.LiveCard(b, "What your hands do", () => (state.HandsFacing, store.S.HandAim, store.S.HandScroll, store.S.HandScrollWithHand), Rows);
     }
 
     // MARK: calibration (the glasses' camera) and reach (a camera that faces you)

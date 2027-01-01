@@ -341,6 +341,19 @@ public sealed class HeadPose
         }
     }
 
+    /// <summary>The same with how far the head leans sideways (right positive), for the artificial horizon.</summary>
+    public (double Yaw, double Pitch, double Roll) HeadAnglesDeg
+    {
+        get
+        {
+            lock (gate)
+            {
+                (double yaw, double pitch) = HeadMath.YawPitchDeg(turned);
+                return (yaw, pitch, HeadMath.RollDeg(turned));
+            }
+        }
+    }
+
     /// <summary>Head tracking reports a second, measured over the last second (counted as DrawPose is called).</summary>
     public int ReportsPerSecond
     {

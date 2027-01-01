@@ -12,8 +12,10 @@ public static class Chime
 {
     private static readonly object gate = new();
 
-    public static void Play(IReadOnlyList<(double Hz, double Seconds)> notes)
+    /// <summary>[volume] is 0 (nothing is played) to 1.</summary>
+    public static void Play(IReadOnlyList<(double Hz, double Seconds)> notes, double volume)
     {
+        if (!(volume > 0)) return;
         // Off the main thread: opening the sound output can take a moment, and longer over Bluetooth.
         Task.Run(() =>
         {
@@ -21,7 +23,7 @@ public static class Chime
             {
                 lock (gate)
                 {
-                    using var player = new SoundPlayer(new MemoryStream(Tones.Wav(notes)));
+                    using var player = new SoundPlayer(new MemoryStream(Tones.Wav(notes, volume)));
                     player.PlaySync();
                 }
             }

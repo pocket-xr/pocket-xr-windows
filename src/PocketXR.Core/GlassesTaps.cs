@@ -27,6 +27,10 @@ namespace PocketXR.Core;
 ///
 /// A press of the glasses' own buttons jolts the frame like a tap, so a run with a button report within ButtonGuardS of
 /// it does nothing (the Deck's 0.7.22). Only the XBX reports its buttons.
+///
+/// Laying the glasses down to calibrate and putting them back on jolts them too: in Pierre Zammit's log of 1 January 2027
+/// that changed the layout twice and recentred on a table. So nothing counts from Rest() until they have been picked
+/// up again (PickUpTurn) and PickedUpS has passed.
 /// </summary>
 public sealed class GlassesTaps
 {
@@ -35,6 +39,10 @@ public sealed class GlassesTaps
     public const double QuietBeforeS = 0.06, TapGapMinS = 0.2, TapGapMaxS = 0.7, RunEndS = 0.75, WarmupS = 0.5;
     public const double ButtonGuardS = 0.4;
     public const double AvgS = 0.03, TurnAvgS = 0.15;
+    /// <summary>After a calibration: a turn this fast is the glasses being picked up, what follows within PickedUpS is them
+    /// being put on, and RestMaxS is the longest to wait for that.</summary>
+    public const double PickedUpS = 5, RestMaxS = 60;
+    public static readonly double PickUpTurn = 30 * Math.PI / 180; // rad/s
     public static readonly double TurnMax = 60 * Math.PI / 180; // rad/s
     public const int SensitivityMin = 25, SensitivityMax = 300, LogMax = 120;
 
@@ -58,6 +66,10 @@ public sealed class GlassesTaps
     /// <summary>The time of the last motion report, and of the glasses' button reports on that clock (Button()).</summary>
     private double seen = double.NaN;
     private readonly List<double> buttons = new();
+
+    private enum Resting { No, Lying, Ending }
+    private volatile Resting rest = Resting.No;
+    private double? restEnds, pickedUp;
 
     public int Sensitivity { get; private set; }
     public double TapGNow { get; private set; }
@@ -95,6 +107,27 @@ public sealed class GlassesTaps
         quietFrom = -1e9;
         jolt = null;
         taps.Clear();
+    }
+
+    /// <summary>The glasses are about to be taken off and laid down: nothing counts as a tap. From any thread.</summary>
+    public void Rest() => rest = Resting.Lying;
+
+    /// <summary>They can be picked up and put on again now. From any thread.</summary>
+    public void RestOver()
+    {
+        if (rest == Resting.Lying) rest = Resting.Ending;
+    }
+
+    private void RestStep(double t)
+    {
+        if (rest != Resting.Ending)
+        {
+            restEnds = pickedUp = null;
+            return;
+        }
+        if (restEnds is not double since || t < since) since = (restEnds = t).Value;
+        if (pickedUp == null && turn >= PickUpTurn) pickedUp = t;
+        if ((pickedUp is double up && t - up >= PickedUpS) || t - since >= RestMaxS) rest = Resting.No;
     }
 
     /// <summary>A report from the glasses' buttons, any action, from any thread: taps next to it were the press.</summary>
@@ -151,6 +184,7 @@ public sealed class GlassesTaps
         while (recent.Count > 2 && t - recent[1].T >= JerkS) recent.RemoveAt(0);
         double turnBefore = turn;
         turn += (gyro.Length - turn) * (1 - Math.Exp(-dt / TurnAvgS));
+        RestStep(t);
         if (t - t0!.Value < WarmupS)
         {
             quietFrom = t;
@@ -179,6 +213,7 @@ public sealed class GlassesTaps
             bool press = NearButton(taps[0], taps[^1]);
             taps.Clear();
             if (press) Log(t, $"taps: a run of {n} ended next to a press of the glasses' buttons: the press, not taps");
+            else if (rest != Resting.No) Log(t, $"taps: a run of {n} ended while the glasses were off to calibrate: nothing done");
             else if (n is 2 or 3) onTaps(n);
             else Log(t, $"taps: a run of {n} ended: only two or three do something");
         }

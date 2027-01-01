@@ -137,6 +137,9 @@ public sealed class AppState
     public string? CalibrationNote;
     /// <summary>Where the head points against the recentred forward, degrees (left and up positive).</summary>
     public double YawDeg, PitchDeg;
+    /// <summary>The head itself at this moment since the last recentre, with how far it leans sideways (right positive),
+    /// for the artificial horizon; null with no head tracking.</summary>
+    public Func<(double Yaw, double Pitch, double Roll)>? HeadNow;
     /// <summary>The glasses' settings link is open.</summary>
     public bool LinkOpen;
     /// <summary>The glasses' settings are being changed.</summary>
