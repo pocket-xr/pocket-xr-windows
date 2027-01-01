@@ -10,11 +10,11 @@ namespace PocketXR.Core;
 /// </summary>
 public static class Tones
 {
-    public static readonly (double Hz, double Seconds)[] Tick = { (880, 0.06) };
+    public static readonly (double Hz, double Seconds)[] Tick = { (880, 0.12) };
     public static readonly (double Hz, double Seconds)[] Worked = { (660, 0.15), (990, 0.15) };
     public static readonly (double Hz, double Seconds)[] Failed = { (220, 0.4) };
 
-    public const int Rate = 44100;
+    public const int Rate = 48000;
 
     /// <summary>How long to lie down for, still to go, as a whole number from [seconds] at the start; 0 when it is over.</summary>
     public static int SecondsLeft(double from, double now) => Math.Max(0, (int)Math.Ceiling(from - now));
@@ -27,8 +27,8 @@ public static class Tones
     /// <summary>A volume of 0 to 1 as the size of the wave: squared, so the slider feels even to the ear.</summary>
     public static double Level(double volume) => Math.Clamp(volume, 0, 1) * Math.Clamp(volume, 0, 1) * 0.95;
 
-    /// <summary>The notes, one after another, as a WAV file: 16 bit, one channel, each eased in and out so it does not click.</summary>
-    public static byte[] Wav(IReadOnlyList<(double Hz, double Seconds)> notes, double volume)
+    /// <summary>The notes, one after another, in one channel of 16 bits, each eased in and out so it does not click.</summary>
+    public static short[] Samples(IReadOnlyList<(double Hz, double Seconds)> notes, double volume)
     {
         double level = Level(volume);
         double peak = 0;
@@ -44,16 +44,7 @@ public static class Tones
                 samples.Add((short)Math.Round(short.MaxValue * level * edge * Shape(hz * i / Rate) / peak));
             }
         }
-        int bytes = samples.Count * 2;
-        using var m = new System.IO.MemoryStream();
-        using var w = new System.IO.BinaryWriter(m);
-        void Tag(string t) { foreach (char c in t) w.Write((byte)c); }
-        Tag("RIFF"); w.Write(36 + bytes); Tag("WAVE");
-        Tag("fmt "); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(Rate); w.Write(Rate * 2); w.Write((short)2); w.Write((short)16);
-        Tag("data"); w.Write(bytes);
-        foreach (short s in samples) w.Write(s);
-        w.Flush();
-        return m.ToArray();
+        return samples.ToArray();
     }
 
     /// <summary>One wave of a note with its overtones, at [turns] of it.</summary>

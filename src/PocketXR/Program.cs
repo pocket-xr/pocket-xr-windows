@@ -16,6 +16,7 @@ public static class Program
     /// PocketXR --usb                the USB devices and displays Windows has, and the glasses found among them
     /// PocketXR --imu-test [SECONDS] head tracking alone: yaw and pitch ten times a second
     /// PocketXR --pointer-fence      holds the pointer on its own display for a moment and pushes it at the edges
+    /// PocketXR --sounds [PERCENT] [EVERY] the calibration's sounds, and what became of them on each output
     /// PocketXR --hands-test FILE     hand tracking's detector on a picture: the hand's points
     /// PocketXR --hands-camera [SECONDS] [NAME]  the camera and detector alone, what they see
     /// PocketXR --driver             the virtual display driver's own details (changes nothing)
@@ -54,6 +55,7 @@ public static class Program
                         return args.Length > 2 && int.TryParse(args[1], out int tw) && int.TryParse(args[2], out int th)
                             ? Tools.ScreenLookTest(tw, th) : Tools.ScreenLookTest();
                     case "--pointer-fence": return Tools.PointerFenceTest();
+                    case "--sounds": return Tools.Sounds(args.Length > 1 && double.TryParse(args[1], out double loud) ? loud : 80, args.Length < 3 || args[2] != "usual");
                     case "--hands-test": return Tools.HandsTest(args[1]);
                     case "--hands-camera":
                         return Tools.HandsCamera(args.Length > 2 ? args[2] : null, args.Length > 1 && double.TryParse(args[1], out double hs) ? hs : 15);

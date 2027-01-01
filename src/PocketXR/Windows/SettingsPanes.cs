@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using PocketXR.Core;
+using PocketXR.Platform;
 using PocketXR.Ui;
 
 namespace PocketXR.Windows;
@@ -495,6 +496,13 @@ public static class SettingsPanes
         var row = new SettingsRow("Calibrate the glasses", how, button);
         UIElement line = Kit.Divider();
         TextBlock note = Kit.Note("");
+        TextBlock heard = Kit.Note("");
+        b.Add(() =>
+        {
+            string? last = Theme.Static ? null : Chime.Heard;
+            heard.Text = last == null ? "" : "Last sound:\n" + last;
+            SettingsParts.Show(last != null, heard);
+        });
         b.Add(() =>
         {
             button.IsEnabled = state.CanCalibrate && !state.Calibrating;
@@ -507,6 +515,9 @@ public static class SettingsPanes
             SettingsParts.SliderRow(b, "Sound volume", () => store.S.SoundVolume * 100, v => store.Update(s => s.SoundVolume = v / 100),
                 (0, 100), 5, v => v < 0.5 ? "Off" : $"{Math.Round(v)}%"),
             Kit.Note("How loud the calibration's sounds are, beside Windows' own volume. Move it to hear them."),
+            SettingsParts.ToggleRow(b, "Play them on every output", "On the glasses and this PC's own speakers together, so you hear them with the glasses on the table. Off uses only the output Windows is set to.",
+                () => store.S.SoundEverywhere, v => store.Update(s => s.SoundEverywhere = v)),
+            heard,
             Kit.Divider(),
             SettingsParts.SliderRow(b, "Drift trim", () => 0 - store.S.DriftTrimDegMin, v => store.Update(s => s.DriftTrimDegMin = 0 - v),
                 SpaceSettings.DriftTrimRange, 0.1, SettingsFormat.Trim),

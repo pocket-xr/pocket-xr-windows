@@ -88,6 +88,7 @@ public static class HandChecks
         HandGestureChecks();
         HandScrollChecks();
         HandPalmGestureChecks();
+        HandTrackballChecks();
         HandAirChecks();
     }
 
@@ -547,6 +548,62 @@ public static class HandChecks
         glide.Reset();
         glide.Aim(new HandAngles(-9, 0), 9000);
         Check.That(!glide.Busy, "hands: a hand that comes back starts where it is, with no sweep across");
+    }
+
+    /// <summary>The air trackpad as a trackball: 30 pictures a second, rolled every 8 ms.</summary>
+    private static void HandTrackballChecks()
+    {
+        // A hand pushing to the right for [pushed] ms at [degS], then letting go; where the pointer is when it stops.
+        static (double At, double Ms, bool Even) Flick(HandFriction friction, double degS, double speed = 1, double from = 20, double pushed = 330)
+        {
+            var ball = new HandTrackball { Friction = friction, Speed = speed };
+            ball.Place(new HandAngles(from, 0));
+            double t = 0;
+            for (; t <= pushed; t += 33) ball.Touch(new HandAngles(5 - degS * t / 1000, 0), t);
+            ball.Lift(t);
+            double last = ball.At.YawDeg, step = double.MaxValue;
+            bool even = true;
+            double start = t;
+            while (ball.Rolling && t < 20000)
+            {
+                t += 8;
+                ball.Roll(t);
+                double went = last - ball.At.YawDeg;
+                if (went < 0 || went > step + 1e-9) even = false;
+                (step, last) = (went, ball.At.YawDeg);
+            }
+            return (ball.At.YawDeg, t - start, even);
+        }
+        var low = Flick(HandFriction.Low, 20);
+        var medium = Flick(HandFriction.Medium, 20);
+        var high = Flick(HandFriction.High, 20);
+        // 6.6 degrees by hand, then speed times the friction's time, less the last crawl.
+        Check.That(Check.Near(20 - medium.At, 6.6 + 9 - 0.68, 0.15) && Check.Near(20 - low.At, 6.6 + 20 - 1.5, 0.3) && Check.Near(20 - high.At, 6.6 + 4 - 0.3, 0.15), $"trackball: it rolls on, further with less friction ({20 - high.At:0.0}, {20 - medium.At:0.0}, {20 - low.At:0.0})");
+        Check.That(low.Even && medium.Even && high.Even && high.Ms < medium.Ms && medium.Ms < low.Ms && low.Ms < 3000, $"trackball: it only ever slows down, and stops ({high.Ms}, {medium.Ms}, {low.Ms} ms)");
+        Check.That(Flick(HandFriction.Medium, 5) is (var slow, 0, _) && Check.Near(20 - slow, 1.65, 0.01), "trackball: a hand that leaves slowly throws nothing");
+        Check.That(Check.Near(20 - Flick(HandFriction.High, 5, speed: 3).At, 4.95, 0.01), "trackball: three times the sensitivity, three times as far");
+        Check.That(Flick(HandFriction.Low, 300).At == -20, "trackball: it stops at the screen's edge");
+
+        var b = new HandTrackball();
+        b.Touch(new HandAngles(3, 3), 0);
+        Check.That(b.At == HandAngles.Zero, "trackball: taking hold moves nothing, wherever the hand is");
+        for (int i = 1; i <= 8; i++) b.Touch(new HandAngles(3 - i, 3), i * 33);
+        for (int i = 9; i <= 14; i++) b.Touch(new HandAngles(-5, 3), i * 33);
+        b.Lift(15 * 33);
+        Check.That(b.At == new HandAngles(-8, 0) && !b.Rolling, "trackball: a hand that stopped first throws nothing");
+        for (int i = 16; i <= 22; i++) b.Touch(new HandAngles(10 - i * 0.5, 0), i * 33);
+        b.Lift(23 * 33);
+        Check.That(b.Rolling, "trackball: a push rolls");
+        b.Roll(24 * 33);
+        HandAngles on = b.At;
+        b.Touch(new HandAngles(9, 9), 25 * 33);
+        Check.That(!b.Rolling && !b.Roll(26 * 33) && b.At == on, "trackball: and the hand coming back stops it where it is");
+        b.Touch(new HandAngles(-9, 9), 27 * 33);
+        Check.That(b.At == on, "trackball: a hand seen somewhere else at once is not a push");
+        b.Hold(new HandAngles(-5, 9));
+        b.Touch(new HandAngles(-5, 9), 28 * 33);
+        b.Lift(29 * 33);
+        Check.That(b.At == on && !b.Rolling, "trackball: a pinching hand moves nothing and throws nothing");
     }
 
     private static void HandPalmGestureChecks()

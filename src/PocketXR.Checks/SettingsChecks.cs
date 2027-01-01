@@ -66,6 +66,7 @@ public static class SettingsChecks
 
         SearchChecks();
         ToneChecks();
+        HandSettingChecks();
     }
 
     private static void SearchChecks()
@@ -89,17 +90,23 @@ public static class SettingsChecks
         Check.That(SettingsSearch.Find(all, "drift zebra").Count == 0, "search: one word that is nowhere finds nothing");
     }
 
+    private static void HandSettingChecks()
+    {
+        var mine = new SpaceSettings { HandSpeed = 2.2, HandTrackball = true, HandFriction = HandFriction.Low, SoundEverywhere = false };
+        SpaceSettings? read = SpaceSettings.Decode(mine.Encode());
+        Check.That(read == mine && read!.HandSpeed == 2.2 && read.HandTrackball && read.HandFriction == HandFriction.Low && !read.SoundEverywhere, "hand sensitivity, trackball, friction and the outputs are kept");
+        foreach (SpaceSettings other in new[] { new SpaceSettings { HandSpeed = 2 }, new SpaceSettings { HandTrackball = true }, new SpaceSettings { HandFriction = HandFriction.High }, new SpaceSettings { SoundEverywhere = false } })
+            Check.That(other != new SpaceSettings(), "and each counts in equality");
+        Check.That(new SpaceSettings { HandSpeed = 9 }.Clamped.HandSpeed == 3 && new SpaceSettings { HandSpeed = 0 }.Clamped.HandSpeed == 1, "hand sensitivity: held to 100 to 300%");
+    }
+
     private static void ToneChecks()
     {
-        byte[] wav = Tones.Wav(Tones.Worked, 1);
-        int samples = 2 * (int)System.Math.Round(0.15 * Tones.Rate);
-        Check.That(wav.Length == 44 + samples * 2 && Encoding.ASCII.GetString(wav, 0, 4) == "RIFF" && Encoding.ASCII.GetString(wav, 8, 8) == "WAVEfmt " && System.BitConverter.ToInt32(wav, 40) == samples * 2, "sounds: a whole WAV file");
-        short At(int i) => System.BitConverter.ToInt16(wav, 44 + i * 2);
-        int loudest = 0;
-        for (int i = 0; i < samples; i++) loudest = System.Math.Max(loudest, System.Math.Abs((int)At(i)));
-        Check.That(At(0) == 0 && At(samples - 1) == 0 && loudest is > 30500 and < 31200, $"sounds: they start and end in silence, and full volume is nearly all there is ({loudest})");
-        int Loudest(double volume) { byte[] w = Tones.Wav(Tones.Failed, volume); int m = 0; for (int i = 44; i < w.Length; i += 2) m = System.Math.Max(m, System.Math.Abs((int)System.BitConverter.ToInt16(w, i))); return m; }
-        Check.That(Loudest(0) == 0 && Loudest(0.5) is > 7500 and < 8000 && Loudest(0.8) > 19000, "sounds: the volume goes from silent to loud, and starts twice as loud as 0.4.39");
+        short[] notes = Tones.Samples(Tones.Worked, 1);
+        int Loudest(short[] w) { int m = 0; foreach (short v in w) m = System.Math.Max(m, System.Math.Abs((int)v)); return m; }
+        Check.That(notes.Length == 2 * (int)System.Math.Round(0.15 * Tones.Rate), "sounds: as long as their notes");
+        Check.That(notes[0] == 0 && notes[^1] == 0 && Loudest(notes) is > 30500 and < 31200, $"sounds: they start and end in silence, and full volume is nearly all there is ({Loudest(notes)})");
+        Check.That(Loudest(Tones.Samples(Tones.Failed, 0)) == 0 && Loudest(Tones.Samples(Tones.Failed, 0.5)) is > 7500 and < 8000 && Loudest(Tones.Samples(Tones.Failed, 0.8)) > 19000, "sounds: the volume goes from silent to loud, and starts twice as loud as 0.4.39");
         Check.That(Tones.SecondsLeft(8, 0) == 8 && Tones.SecondsLeft(8, 0.25) == 8 && Tones.SecondsLeft(8, 5.01) == 3 && Tones.SecondsLeft(8, 7.9) == 1 && Tones.SecondsLeft(8, 8) == 0 && Tones.SecondsLeft(8, 9) == 0, "sounds: the countdown goes 8 to 1");
     }
 }
