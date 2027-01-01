@@ -113,7 +113,7 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   move scrolls, pinch and hold still for a moment then move drags, one palm closed and opened twice recentres, and both
   palms closed and opened together open the launcher. A switch in Settings, Hands puts the older pinch and move to drag
   back. Scrolling goes the way the mouse wheel does when pressed in (hand down,
-  further down the page); **Scroll direction** has Touch screen for the other way. With a webcam, **Sensitivity** moves the pointer further for the same move, and **Trackball** lets it roll on when you close your hand or take it out of view. A tester uses all of them with a laptop's own camera. It runs Google's MediaPipe hand models on the PC, with ONNX Runtime; the picture never leaves the PC.
+  further down the page); **Scroll direction** has Touch screen for the other way. With a webcam, **Sensitivity** moves the pointer further for the same move, and **Trackball** gives the pointer momentum: a slow hand carries it, a quick push makes it roll on, and moving against it or across it slows or turns it. A tester uses all of them with a laptop's own camera. It runs Google's MediaPipe hand models on the PC, with ONNX Runtime; the picture never leaves the PC.
   Seen working: the air trackpad with a Logitech C920 webcam. Not yet tried: the hand ray and the glasses' cameras.
 - **Another computer in these glasses** (the menu and the control panel): another computer's desktop as one
   of the floating screens, streamed with Moonlight's protocol from Apollo, Sunshine or Pocket XR for Windows on that
@@ -151,7 +151,7 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
 - PC screens and the host use Moonlight's stream core, `native/moonlight` (moonlight-common-c, GPL-3.0), built into
   `moonlight-pxr.dll` with Zig's C compiler by `native/moonlight/build.ps1`.
 
-What is new in each version: [docs/release-notes-0.4.41.md](docs/release-notes-0.4.41.md) and the notes beside it.
+What is new in each version: [docs/release-notes-0.4.42.md](docs/release-notes-0.4.42.md) and the notes beside it.
 
 ## Build
 
