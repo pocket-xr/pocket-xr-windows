@@ -45,7 +45,7 @@ public static class SettingsHands
         yield return Kit.Card("What has been tried",
             Kit.Note("The air trackpad has been tried on a PC with a Logitech C920 webcam. The hand ray has not been tried on a PC yet: it needs glasses with a camera Windows can open: the XREAL Aura on firmware 16.1.03 or older. Newer Aura firmware turns the camera off.", warn: true),
             Kit.Divider(),
-            Kit.Note("Lighting and the camera's angle matter: have the light on your hand, not behind it, and turn the camera until your hand sits in the box."),
+            Kit.Note("Lighting and the camera's angle matter: have the light on your hand, not behind it, and turn the camera until your hand is well inside the picture."),
             Kit.Divider(),
             Kit.Note("The camera's light is on while hands are running."));
     }
@@ -276,6 +276,8 @@ public static class SettingsHands
         var own = new Binder();
         b.Add(() =>
         {
+            // The trackball has no box, so there is no reach to set.
+            SettingsParts.Show(!Trackball(store, state), holder);
             var key = (state.HandsFacing, state.HandsFacing ? state.HandsSettingReach : state.HandsCalibrating);
             if (builtFor == key)
             {

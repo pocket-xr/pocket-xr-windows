@@ -77,7 +77,7 @@ public static class Chime
         short[] samples = Tones.Samples(notes, volume);
         foreach (Out o in open) o.Notes.Add(samples);
         double until = Now + notes.Sum(n => n.Seconds) + 0.25;
-        foreach (Out o in open) o.Peak = 0;
+        foreach (Out o in open) o.Listen();
         while (Now < until)
         {
             foreach (Out o in open) o.Measure();
@@ -109,7 +109,15 @@ public static class Chime
         {
             Log.P($"sound: Windows has no output in use ({e.Message})");
         }
-        if (everywhere) wanted.AddRange(all.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Where(d => d.ID != usual));
+        if (everywhere)
+        {
+            foreach (MMDevice d in all.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Where(d => d.ID != usual))
+            {
+                // A program's own output (a virtual cable, a streaming one) is heard by nobody here, and may be going into a call.
+                if (Virtual(d)) d.Dispose();
+                else wanted.Add(d);
+            }
+        }
         foreach (MMDevice d in wanted)
         {
             string name = "an output";
@@ -129,6 +137,21 @@ public static class Chime
             return;
         }
         Thread.Sleep(TimeSpan.FromSeconds(WakeS));
+    }
+
+    /// <summary>Whether an output is made by a program and has no device behind it: Windows lists its driver under ROOT,
+    /// and a real one's under the bus it is on (USB, HDAUDIO and so on).</summary>
+    private static bool Virtual(MMDevice d)
+    {
+        try
+        {
+            var enumerator = new PropertyKey(new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 24);
+            return d.Properties.Contains(enumerator) && string.Equals(d.Properties[enumerator].Value as string, "ROOT", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private static void Keep(double seconds, bool shorten)
@@ -153,7 +176,9 @@ public static class Chime
     private sealed class Out : IDisposable
     {
         public readonly NoteSource Notes = new();
-        public float Peak;
+        /// <summary>The loudest Pocket XR itself has been on this output; null when Windows does not say.</summary>
+        private float? peak;
+        private AudioSessionControl? session;
         private readonly MMDevice device;
         private readonly WasapiOut player;
         private readonly string name;
@@ -177,9 +202,32 @@ public static class Chime
 
         public bool Running => !stopped;
 
+        /// <summary>Finds Pocket XR's own line in the output's mixer: the output's level is that of every program together.</summary>
+        public void Listen()
+        {
+            peak = null;
+            try
+            {
+                if (session == null)
+                {
+                    AudioSessionManager mixer = device.AudioSessionManager;
+                    mixer.RefreshSessions();
+                    for (int i = 0; i < mixer.Sessions.Count; i++)
+                    {
+                        AudioSessionControl s = mixer.Sessions[i];
+                        if (s.GetProcessID == (uint)Environment.ProcessId && session == null) session = s;
+                        else s.Dispose();
+                    }
+                }
+                peak = session?.AudioMeterInformation.MasterPeakValue;
+            }
+            catch (Exception) { }
+        }
+
         public void Measure()
         {
-            try { Peak = Math.Max(Peak, device.AudioMeterInformation.MasterPeakValue); }
+            if (peak is not float was || session == null) return;
+            try { peak = Math.Max(was, session.AudioMeterInformation.MasterPeakValue); }
             catch (Exception) { }
         }
 
@@ -201,14 +249,14 @@ public static class Chime
         {
             string levels = Levels() is (double v, bool m, double o, bool om)
                 ? $"Windows' volume {v * 100:0}%{(m ? " MUTED" : "")}, Pocket XR's in the mixer {o * 100:0}%{(om ? " MUTED" : "")}" : "volume unknown";
-            return FormattableString.Invariant($"\"{name}\"{(usual ? " (the one in use)" : "")}: {levels}, level reached {Peak:0.00}{(stopped ? ", stopped" : "")}");
+            return FormattableString.Invariant($"\"{name}\"{(usual ? " (the one in use)" : "")}: {levels}, its own level reached {(peak is float p ? p.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) : "unknown")}{(stopped ? ", stopped" : "")}");
         }
 
         public string Plain()
         {
             string how = Levels() is not (double v, bool m, double o, bool om) ? "played"
                 : m ? "muted in Windows" : om ? "Pocket XR is muted in Windows' volume mixer"
-                : stopped || Peak < 0.001 ? "nothing came through"
+                : stopped || peak < 0.0005 ? "nothing came through"
                 : $"played, with Windows' volume at {v * 100:0}%{(o < 0.995 ? $" and Pocket XR's in the mixer at {o * 100:0}%" : "")}";
             return $"{name}: {how}.";
         }
@@ -217,6 +265,7 @@ public static class Chime
         {
             try { player.Stop(); } catch (Exception) { }
             player.Dispose();
+            session?.Dispose();
             device.Dispose();
         }
     }

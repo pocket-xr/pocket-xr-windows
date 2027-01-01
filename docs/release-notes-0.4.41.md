@@ -3,7 +3,8 @@
 Everything here is from Pierre Zammit's test of 0.4.40 with an XBX A01+ and a laptop's camera.
 
 - **Calibration sounds play on every output.** Pierre heard nothing with the volume up. Pocket XR had played the sounds
-  and Windows reported no error, so the cause is not known yet. They now play on the glasses and the PC's own speakers together,
+  and Windows reported no error, so the cause is not known yet. They now play on the glasses and the PC's own speakers together
+  (not on virtual outputs such as audio cables),
   the outputs are woken first, and Settings, Head tracking shows what became of the last sound. Turn off **Play them on every
   output** to use only the one Windows is set to.
 - **Hand sensitivity.** In Settings, Hands, **Sensitivity** moves the pointer further for the same move of your hand, so
