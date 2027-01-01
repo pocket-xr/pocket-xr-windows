@@ -26,6 +26,8 @@ public interface IHandsHost
     bool AimPointer(double headYawDeg, double headPitchDeg);
     /// <summary>Puts the pointer at shares of the floating screen looked at (or the one it is on).</summary>
     bool PlacePointer(double u, double v);
+    /// <summary>Where the pointer is on its floating screen, in shares; null when it is on none.</summary>
+    (double U, double V)? PointerShares { get; }
     void PointerButton(bool down);
     /// <summary>Turns the mouse wheel where the pointer is, 120 a notch.</summary>
     void PointerWheel(int up, int right);
@@ -98,6 +100,8 @@ public static class HandsPreview
     public static BitmapSource? Picture;
     /// <summary>The tracked point in the (mirrored) picture, null with no hand.</summary>
     public static HandPoint? Point;
+    /// <summary>The middle of the box that stands for the screen, as the reach was set.</summary>
+    public static HandPoint BoxCentre = HandAirBox.RestCentre;
     /// <summary>The settings window is showing the preview now (set by the view itself).</summary>
     public static bool Watching;
     /// <summary>A new picture or point, on the main thread.</summary>
@@ -137,6 +141,11 @@ public sealed class HandTracking
     /// <summary>Moves the pointer and the page between the camera's pictures; the timer runs while it has any to do.</summary>
     private readonly HandGlide glide = new();
     private readonly DispatcherTimer glideTimer;
+    /// <summary>The air trackpad as a trackball, while the settings ask for it.</summary>
+    private readonly HandTrackball ball = new();
+    private bool ballOn;
+    /// <summary>Where the pinching hand itself was, for setting the reach.</summary>
+    private HandAngles handAt;
     private bool buttonDown;
     /// <summary>For the log, so a tester's file shows what became of a pinch: the hand in this frame, and when the
     /// pinch began, where the hand was then, how far it has moved and what the pinch has turned out to be.</summary>
@@ -232,6 +241,7 @@ public sealed class HandTracking
         state.HandsCalibrated = prefs.Calibrated != null;
         state.HandsCalibrationResult = prefs.CalibrationResult;
         state.HandsReachSet = prefs.ReachCentre != null;
+        HandsPreview.BoxCentre = prefs.AirBox.Centre;
         state.Notify();
     }
 
@@ -412,6 +422,7 @@ public sealed class HandTracking
         palms.Reset();
         wheel.Reset();
         glide.Reset();
+        ball.Stop();
         glideTimer.Stop();
         headAims = false;
         detector?.Reset();
@@ -451,6 +462,18 @@ public sealed class HandTracking
         bool air = cam.Facing && !look;
         cam.PreviewWanted = cam.Facing && HandsPreview.Watching;
 
+        // The dots and the reach wait for the pinch itself, so for them it is a press at once, as it always was.
+        bool asking = run != null || state.HandsSettingReach;
+        bool rolls = air && store.S.HandTrackball && !asking;
+        if (rolls != ballOn)
+        {
+            ballOn = rolls;
+            LetGo();
+            StartAfresh();
+        }
+        ball.Speed = store.S.HandSpeed;
+        ball.Friction = store.S.HandFriction;
+
         int? which = primary.Choose(frame.Hands.Select(h => h.Centre).ToList(), frame.TimeMs);
         HandInput? input = null;
         pinchHand = which is int one ? frame.Hands[one] : null;
@@ -464,7 +487,8 @@ public sealed class HandTracking
             if (air)
             {
                 (double u, double v) = prefs.AirBox.Place(point);
-                aim = moving = filter.Filter(HandAirBox.Angles(u, v), frame.TimeMs);
+                moving = handAt = filter.Filter(HandAirBox.Angles(u, v), frame.TimeMs);
+                aim = rolls ? BallAim(moving, hand.Shape == HandShape.Fist, frame.TimeMs) : asking ? moving : moving.Scaled(store.S.HandSpeed);
             }
             else
             {
@@ -481,16 +505,19 @@ public sealed class HandTracking
                 HandsPreview.Point = point;
                 HandsPreview.Tell();
             }
-            HandAngles motion = look ? new HandAngles(yaw, pitch) : aim;
+            // A pinch is told from a drag by the hand, however far the pointer goes for it.
+            HandAngles motion = look ? new HandAngles(yaw, pitch) : air ? moving : aim;
             input = new HandInput(hand.PinchRatio, hand.Shape == HandShape.Fist, aim, motion, moving);
         }
-        else if (HandsPreview.Point != null)
+        else
         {
-            HandsPreview.Point = null;
-            HandsPreview.Tell();
+            if (rolls) LiftBall(frame.TimeMs);
+            if (HandsPreview.Point != null)
+            {
+                HandsPreview.Point = null;
+                HandsPreview.Tell();
+            }
         }
-        // The dots and the reach wait for the pinch itself, so for them it is a press at once, as it always was.
-        bool asking = run != null || state.HandsSettingReach;
         gestures.Scrolls = store.S.HandScroll && !asking;
         HandGesturesPhase before = gestures.Phase;
         bool wasPinched = gestures.IsPinched;
@@ -498,7 +525,12 @@ public sealed class HandTracking
         glide.Frame(frame.TimeMs);
         List<HandEvent> events = gestures.Update(input, frame.TimeMs);
         NotePinch(before, wasPinched, input, frame.TimeMs);
-        foreach (HandEvent e in events) Act(e, look, air);
+        foreach (HandEvent e in events)
+        {
+            // A click is put a little way back, to where the pointer was before the fingers closed: the ball is there too.
+            if (rolls && gestures.HoldsPointer && e.Kind is HandEventKind.Aim or HandEventKind.Press && ballOn && !ball.Rolling) ball.Place(e.Angles);
+            Act(e, look, air);
+        }
         // The palm gestures look at every hand, not only the one with the pointer.
         if (palms.Update(frame.Hands, frame.TimeMs) is HandEventKind made && !asking)
         {
@@ -552,7 +584,8 @@ public sealed class HandTracking
         {
             case HandEventKind.Aim:
                 // When the head aims, the 30 a second timer does it, so the pointer is as smooth as the head.
-                if (look) break;
+                // A rolling ball is moved by the glide's timer.
+                if (look || ball.Rolling) break;
                 glide.Aim(e.Angles, HandCamera.Now);
                 if (!glideTimer.IsEnabled)
                 {
@@ -564,7 +597,7 @@ public sealed class HandTracking
             case HandEventKind.Press:
                 Arrive(air);
                 if (run != null) CalibrationPinch(e.Angles);
-                else if (state.HandsSettingReach) ReachPinch(e.Angles, air);
+                else if (state.HandsSettingReach) ReachPinch(air ? handAt : e.Angles, air);
                 else
                 {
                     buttonDown = true;
@@ -585,6 +618,40 @@ public sealed class HandTracking
                 glide.Reset();
                 break;
         }
+    }
+
+    /// <summary>The trackball under the hand: where it has the pointer now. An open hand turns it, a closed one has let
+    /// go, and one that is pinching holds it, except to drag.</summary>
+    private HandAngles BallAim(HandAngles hand, bool fist, double timeMs)
+    {
+        if (fist && !gestures.IsPinched)
+        {
+            LiftBall(timeMs);
+            return ball.At;
+        }
+        if (!ball.Touching)
+        {
+            // Taking hold. The mouse may have moved the pointer since.
+            if (!ball.Rolling && host.PointerShares is (double u, double v)) ball.Place(HandAirBox.Angles(u, v));
+            glide.Reset();
+        }
+        if (gestures.HoldsPointer) ball.Hold(hand);
+        else ball.Touch(hand, timeMs);
+        return ball.At;
+    }
+
+    /// <summary>The hand closed or went out of the picture: the ball rolls on if it was moving.</summary>
+    private void LiftBall(double timeMs)
+    {
+        if (!ball.Touching) return;
+        bool dragging = buttonDown;
+        ball.Lift(timeMs);
+        // The smoothing starts afresh where the hand comes back, or the way there would count as a push.
+        filter.Reset();
+        if (dragging) ball.Stop();
+        if (!ball.Rolling) return;
+        glide.Reset();
+        glideTimer.Start();
     }
 
     private void PutPointer(HandAngles to, bool air)
@@ -608,6 +675,11 @@ public sealed class HandTracking
         if (!running || camera is not HandCamera cam)
         {
             glideTimer.Stop();
+            return;
+        }
+        if (ball.Rolling)
+        {
+            if (ball.Roll(HandCamera.Now)) PutPointer(ball.At, cam.Facing);
             return;
         }
         (HandAngles? aim, HandAngles scroll) = glide.Step(HandCamera.Now);

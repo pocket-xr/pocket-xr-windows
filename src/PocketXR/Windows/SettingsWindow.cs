@@ -502,6 +502,14 @@ public static class SettingsWindow
         air.HandsCamera = 0;
         air.HandsFacing = true;
         One("settings-10-hands-air-trackpad.png", SettingsPane.Hands, store, air);
+        var rolling = new SettingsStore(persist: false);
+        rolling.Update(s =>
+        {
+            s.HandTrackball = true;
+            s.HandSpeed = 1.6;
+            s.HandScrollWithHand = true;
+        });
+        One("settings-10-hands-trackball.png", SettingsPane.Hands, rolling, air);
 
         AppState pad = Sample(store, glasses: true, screens: 2);
         pad.ControllerAvailable = true;

@@ -536,23 +536,26 @@ public sealed class HeadGauge : FrameworkElement
         double outer = side / 2 - 2, inner = outer - 12;
         double strength = live ? 1 : 0.4;
 
-        // The horizon, inside the face: level with the world, so it leans the other way from the head.
+        // The horizon, inside the face. It stays level and the mark leans, as the head does: these pages are on a screen
+        // that stays level itself, where a horizon leaning the other way looked wrong (Pierre Zammit, 1 January 2027). An
+        // aircraft's instrument leans with the aircraft, so there it is the horizon that moves.
         dc.PushClip(new EllipseGeometry(centre, inner, inner));
         dc.DrawRectangle(Theme.Pad, null, new Rect(centre.X - inner, centre.Y - inner, inner * 2, inner * 2));
-        dc.PushTransform(new RotateTransform(-rollDeg, centre.X, centre.Y));
         double limited = Math.Min(Math.Max(pitchDeg, -60), 60);
         double horizonY = centre.Y + limited / 60 * inner;
         dc.DrawRectangle(Theme.B(Look.Accent.Alpha(0.14 * strength)), null, new Rect(centre.X - inner * 2, horizonY, inner * 4, inner * 4));
         dc.DrawLine(new Pen(Theme.B(Look.Accent.Alpha(0.8 * strength)), 1.5), new Point(centre.X - inner, horizonY), new Point(centre.X + inner, horizonY));
         dc.Pop();
-        dc.Pop();
         dc.DrawEllipse(null, new Pen(Theme.Rim, 1), centre, inner, inner);
 
-        // The fixed mark: where the glasses point.
+        // The mark: where the glasses point, leaning as they lean.
+        dc.PushTransform(new RotateTransform(rollDeg, centre.X, centre.Y));
         var mark = new Pen(Theme.White(0.9), 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        dc.DrawLine(mark, new Point(centre.X - 14, centre.Y), new Point(centre.X - 5, centre.Y));
-        dc.DrawLine(mark, new Point(centre.X + 5, centre.Y), new Point(centre.X + 14, centre.Y));
+        dc.DrawLine(mark, new Point(centre.X - 24, centre.Y), new Point(centre.X - 7, centre.Y));
+        dc.DrawLine(mark, new Point(centre.X + 7, centre.Y), new Point(centre.X + 24, centre.Y));
+        dc.DrawLine(mark, new Point(centre.X, centre.Y - 7), new Point(centre.X, centre.Y - 11));
         dc.DrawEllipse(Theme.White(0.9), null, centre, 2, 2);
+        dc.Pop();
 
         // The ring of marks: forward sits at the top when you face it, and moves right as you turn left.
         for (int i = 0; i < 12; i++)

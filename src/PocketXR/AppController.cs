@@ -109,6 +109,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         resumingSteady = resumeSteady;
         this.standIn = standIn;
         ui = app.Dispatcher;
+        Chime.Played += () => ui.BeginInvoke(State.Notify);
     }
 
     // MARK: start and stop
@@ -770,6 +771,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         calibrationCount = 0;
         taps?.Rest();
         Log.P($"drift: calibration asked for, sounds at {Store.S.SoundVolume * 100:0}%");
+        // Opened now, so that no note is lost to an output that has to wake up first.
+        Chime.Open(Store.S.SoundVolume, Store.S.SoundEverywhere, LayDownS + CalibrateTryS + 10);
         CountDown(calibration.Value.From);
     }
 
@@ -781,7 +784,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         if (left == calibrationCount || left == 0) return;
         calibrationCount = left;
         State.CalibrationNote = $"Lay the glasses down now, somewhere they can't move. Measuring in {left}.";
-        if (left <= 3) Chime.Play(Tones.Tick, Store.S.SoundVolume);
+        if (left <= 3) Chime.Play(Tones.Tick, Store.S.SoundVolume, Store.S.SoundEverywhere);
         State.Notify();
     }
 
@@ -808,7 +811,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             {
                 bool kept = GyroZeroFile.Save(zeroKey, done.Mean, GyroZeroFile.DefaultPath);
                 if (!kept) Log.P("drift: the zero could not be saved; it is used until Pocket XR closes");
-                Chime.Play(Tones.Worked, Store.S.SoundVolume);
+                Chime.Play(Tones.Worked, Store.S.SoundVolume, Store.S.SoundEverywhere);
                 EndCalibration($"Calibrated at {DateTime.Now:t}{(kept ? "" : ", for this session only")}.");
                 return;
             }
@@ -817,7 +820,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         if (Now >= until)
         {
             Log.P("drift: calibration given up");
-            Chime.Play(Tones.Failed, Store.S.SoundVolume);
+            Chime.Play(Tones.Failed, Store.S.SoundVolume, Store.S.SoundEverywhere);
             EndCalibration(State.TrackingOn ? "The glasses kept moving, so nothing was changed. Try again on a firm table."
                 : "No head tracking reports came, so nothing was changed.");
         }
@@ -833,7 +836,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         soundTimer.Tick += (_, _) =>
         {
             soundTimer?.Stop();
-            if (!quitting && calibration == null) Chime.Play(Tones.Worked, Store.S.SoundVolume);
+            if (!quitting && calibration == null) Chime.Play(Tones.Worked, Store.S.SoundVolume, Store.S.SoundEverywhere);
         };
         soundTimer.Start();
     }
@@ -845,6 +848,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         State.Calibrating = false;
         State.CalibrationNote = note;
         taps?.RestOver();
+        Chime.Close();
     }
 
     /// <summary>Taps on the glasses (GlassesTaps), made while the switch is on; null while it is off.</summary>
@@ -899,7 +903,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         fusion = null;
         headPose = null;
         zeroKey = null;
-        if (calibration != null) Chime.Play(Tones.Failed, Store.S.SoundVolume);
+        if (calibration != null) Chime.Play(Tones.Failed, Store.S.SoundVolume, Store.S.SoundEverywhere);
         EndCalibration(calibration != null ? "The glasses disconnected, so nothing was changed." : null);
         State.TrackingOn = false;
         State.ImuHz = 0;
@@ -1182,7 +1186,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         if (old.Shortcuts != now.Shortcuts) RegisterShortcuts();
         if (old.LaunchAtLogin != now.LaunchAtLogin) SignIn.Set(now.LaunchAtLogin);
         if (old.Taps != now.Taps) SetTaps(now.Taps);
-        if (old.SoundVolume != now.SoundVolume) PlaySoundSoon();
+        if (old.SoundVolume != now.SoundVolume || old.SoundEverywhere != now.SoundEverywhere) PlaySoundSoon();
         if (old.PcSide != now.PcSide)
         {
             Log.P($"this PC's screen: {now.PcSide.Title().ToLowerInvariant()} of the floating screens");
@@ -1976,6 +1980,15 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         }
         Pointer.MoveTo(shown[index], Math.Clamp(u, 0.002, 0.998), Math.Clamp(v, 0.002, 0.998));
         return true;
+    }
+
+    public (double U, double V)? PointerShares
+    {
+        get
+        {
+            if (Pointer.Position is not (int x, int y) || Shown.Find(d => d.Contains(x, y)) is not DisplayInfo on) return null;
+            return ((double)(x - on.X) / Math.Max(on.Width - 1, 1), (double)(y - on.Y) / Math.Max(on.Height - 1, 1));
+        }
     }
 
     public void PointerButton(bool down) => Pointer.Button(down);

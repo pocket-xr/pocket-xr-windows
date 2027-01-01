@@ -293,6 +293,17 @@ public static class Tools
         return wrong == 0 ? 0 : 1;
     }
 
+    /// <summary>Plays a tick and the two notes, and says where they went (also in the log).</summary>
+    public static int Sounds(double percent, bool everywhere)
+    {
+        Chime.Open(percent / 100, everywhere, 5);
+        Chime.Play(Tones.Tick, percent / 100, everywhere);
+        Chime.Play(Tones.Worked, percent / 100, everywhere);
+        Chime.Finish();
+        Console.WriteLine(Chime.Heard ?? "nothing was played");
+        return 0;
+    }
+
     /// <summary>Hand tracking's detector on a picture file: the hand's 21 points, as 0 to 1 of the picture, run
     /// twice (the second time following the hand from the first, as it does from frame to frame).</summary>
     public static int HandsTest(string file)

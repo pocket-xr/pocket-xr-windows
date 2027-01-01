@@ -35,7 +35,8 @@ public static class SettingsHands
     public static IEnumerable<FrameworkElement> Cards(SettingsStore store, AppState state, IAppActions actions, Binder b)
     {
         yield return TrackingCard(store, state, actions, b);
-        yield return CameraCard(state, actions, b);
+        yield return CameraCard(store, state, actions, b);
+        yield return PointerCard(store, state, b);
         yield return GesturesCard(store, state, b);
         yield return Kit.Card("Permission",
             new SettingsRow("Camera", "Lets Pocket XR see your hands. The picture is used on this PC only and is never kept.",
@@ -44,7 +45,7 @@ public static class SettingsHands
         yield return Kit.Card("What has been tried",
             Kit.Note("The air trackpad has been tried on a PC with a Logitech C920 webcam. The hand ray has not been tried on a PC yet: it needs glasses with a camera Windows can open: the XREAL Aura on firmware 16.1.03 or older. Newer Aura firmware turns the camera off.", warn: true),
             Kit.Divider(),
-            Kit.Note("Lighting and the camera's angle matter: have the light on your hand, not behind it, and turn the camera until your hand sits in the box."),
+            Kit.Note("Lighting and the camera's angle matter: have the light on your hand, not behind it, and turn the camera until your hand is well inside the picture."),
             Kit.Divider(),
             Kit.Note("The camera's light is on while hands are running."));
     }
@@ -110,7 +111,7 @@ public static class SettingsHands
 
     // MARK: camera
 
-    private static FrameworkElement CameraCard(AppState state, IAppActions actions, Binder b)
+    private static FrameworkElement CameraCard(SettingsStore store, AppState state, IAppActions actions, Binder b)
     {
         IEnumerable<UIElement?> Rows(Binder own)
         {
@@ -130,18 +131,18 @@ public static class SettingsHands
             if (state.HandsFacing)
             {
                 yield return Kit.Divider();
-                yield return PreviewRow(state, own);
+                yield return PreviewRow(store, state, own);
             }
         }
         return SettingsParts.LiveCard(b, "Camera", () => string.Join("|", state.HandsCameras) + "#" + state.HandsFacing, Rows);
     }
 
     /// <summary>What a camera that faces you sees, as in a mirror, beside a few words on how to use it.</summary>
-    private static FrameworkElement PreviewRow(AppState state, Binder own)
+    private static FrameworkElement PreviewRow(SettingsStore store, AppState state, Binder own)
     {
-        var view = new HandsPreviewView(() => state.HandsRunning) { VerticalAlignment = VerticalAlignment.Center };
+        var view = new HandsPreviewView(() => state.HandsRunning, () => Trackball(store, state) ? null : store.S.HandSpeed) { VerticalAlignment = VerticalAlignment.Center };
         TextBlock title = Kit.Line("What the camera sees");
-        TextBlock how = Kit.Small("As in a mirror. The box is the whole screen: keep your hand inside it. The dot is the spot on your hand that moves the pointer.");
+        TextBlock how = Kit.Small(" ");
         how.Margin = new Thickness(0, 6, 0, 0);
         TextBlock light = Kit.Text("", Theme.NoteSize, Theme.Ink3);
         light.Margin = new Thickness(0, 6, 0, 0);
@@ -155,10 +156,42 @@ public static class SettingsHands
         row.Children.Add(words);
         own.Add(() =>
         {
+            how.Text = Trackball(store, state)
+                ? "As in a mirror. Start each push near the middle. The dot is the spot on your hand that moves the pointer."
+                : "As in a mirror. The box is the whole screen: keep your hand inside it. The dot is the spot on your hand that moves the pointer.";
             light.Text = state.HandsRunning ? "The camera's light is on while hands are running." : "Start hands to see the picture.";
             view.InvalidateVisual();
         });
         return row;
+    }
+
+    // MARK: the air trackpad's pointer
+
+    private static bool Trackball(SettingsStore store, AppState state) =>
+        store.S.HandTrackball && state.HandsFacing && store.S.HandAim != HandAim.LookAndPinch;
+
+    /// <summary>How far and in what way the pointer goes for a hand's move; only with a camera that faces the person.</summary>
+    private static FrameworkElement PointerCard(SettingsStore store, AppState state, Binder b)
+    {
+        HandFriction[] levels = HandFrictionExt.AllCases;
+        UIElement line = Kit.Divider();
+        var friction = new SettingsRow("Friction", "How soon the pointer stops rolling. Low rolls furthest.",
+            new Segmented(b, "Friction", new[] { "Low", "Medium", "High" }, () => Array.IndexOf(levels, store.S.HandFriction),
+                i => store.Update(s => s.HandFriction = levels[i])));
+        StackPanel card = Kit.Card("Moving the pointer",
+            SettingsParts.SliderRow(b, "Sensitivity", () => store.S.HandSpeed * 100, v => store.Update(s => s.HandSpeed = v / 100),
+                (SpaceSettings.HandSpeedRange.LowerBound * 100, SpaceSettings.HandSpeedRange.UpperBound * 100), 10, v => $"{Math.Round(v)}%"),
+            Kit.Note("Higher moves the pointer further for the same move of your hand, so you can stay well inside the camera's view. It also shows more of your hand's shake."),
+            Kit.Divider(),
+            SettingsParts.ToggleRow(b, "Trackball", "Your hand pushes the pointer along instead of showing where it goes. Close your hand or take it out of view while it moves and the pointer rolls on. Then open it near the middle to push again or to stop it.",
+                () => store.S.HandTrackball, v => store.Update(s => s.HandTrackball = v)),
+            line, friction);
+        b.Add(() =>
+        {
+            SettingsParts.Show(state.HandsFacing && store.S.HandAim != HandAim.LookAndPinch, card);
+            SettingsParts.Show(store.S.HandTrackball, line, friction);
+        });
+        return card;
     }
 
     // MARK: gestures
@@ -184,8 +217,8 @@ public static class SettingsHands
             if (scrolls)
             {
                 yield return Gesture(HandsGlyphKind.Scroll, "Pinch and move",
-                    store.S.HandScrollWithHand ? "Scrolls, up and down or sideways. The page goes with your hand, as on a touch screen."
-                        : "Scrolls, up and down or sideways. Move down to go down the page.");
+                    store.S.HandScrollWithHand ? "Scrolls, up and down or sideways, as on a touch screen: your hand carries the page."
+                        : "Scrolls, up and down or sideways, as a mouse does: move down to go down the page.");
                 yield return Kit.Divider();
             }
             yield return Gesture(HandsGlyphKind.Drag, scrolls ? "Pinch, hold still for a moment, then move" : "Pinch and move",
@@ -202,8 +235,11 @@ public static class SettingsHands
             yield return Kit.Divider();
             if (scrolls)
             {
-                yield return SettingsParts.ToggleRow(own, "The page follows your hand", "Scrolls the other way: your hand carries the page, as a finger does on a touch screen.",
-                    () => store.S.HandScrollWithHand, v => store.Update(s => s.HandScrollWithHand = v));
+                yield return new SettingsRow("Scroll direction", store.S.HandScrollWithHand
+                        ? "Touch screen: move your hand up to see what is further down, as if you pushed the page up with a finger."
+                        : "Mouse: move your hand down to see what is further down, as with a mouse wheel.",
+                    new Segmented(own, "Scroll direction", new[] { "Mouse", "Touch screen" }, () => store.S.HandScrollWithHand ? 1 : 0,
+                        i => store.Update(s => s.HandScrollWithHand = i == 1)));
                 yield return Kit.Divider();
             }
             yield return Kit.Note("These are the same for the glasses' camera and a camera that faces you. They work for a tester with a laptop's own camera. The glasses' camera has not been tried yet.");
@@ -240,6 +276,8 @@ public static class SettingsHands
         var own = new Binder();
         b.Add(() =>
         {
+            // The trackball has no box, so there is no reach to set.
+            SettingsParts.Show(!Trackball(store, state), holder);
             var key = (state.HandsFacing, state.HandsFacing ? state.HandsSettingReach : state.HandsCalibrating);
             if (builtFor == key)
             {
@@ -461,9 +499,13 @@ public sealed class HandsPreviewView : FrameworkElement
     private readonly Func<bool> running;
     private const double Wide = 216, High = 162;
 
-    public HandsPreviewView(Func<bool> running)
+    /// <summary>The sensitivity, which makes the box smaller; null with the trackball, which has no box.</summary>
+    private readonly Func<double?> speed;
+
+    public HandsPreviewView(Func<bool> running, Func<double?> speed)
     {
         this.running = running;
+        this.speed = speed;
         Width = Wide;
         Height = High;
         AutomationProperties.SetName(this, "What the camera sees");
@@ -504,10 +546,13 @@ public sealed class HandsPreviewView : FrameworkElement
             dc.Pop();
             dc.Pop();
         }
-        var box = new HandAirBox();
-        double bw = HandAirBox.WidthShare * Wide, bh = HandAirBox.HeightShare * High;
-        var dashed = new Pen(Theme.B(Look.Accent.Alpha(0.9)), 1.5) { DashStyle = new DashStyle(new[] { 5 / 1.5, 4 / 1.5 }, 0) };
-        dc.DrawRoundedRectangle(null, dashed, new Rect(box.Centre.X * Wide - bw / 2, box.Centre.Y * High - bh / 2, bw, bh), 6, 6);
+        if (speed() is double k2)
+        {
+            HandPoint middle = Theme.Static ? HandAirBox.RestCentre : Hands.HandsPreview.BoxCentre;
+            double bw = HandAirBox.WidthShare / k2 * Wide, bh = HandAirBox.HeightShare / k2 * High;
+            var dashed = new Pen(Theme.B(Look.Accent.Alpha(0.9)), 1.5) { DashStyle = new DashStyle(new[] { 5 / 1.5, 4 / 1.5 }, 0) };
+            dc.DrawRoundedRectangle(null, dashed, new Rect(middle.X * Wide - bw / 2, middle.Y * High - bh / 2, bw, bh), 6, 6);
+        }
         if (point is HandPoint p)
         {
             var at = new Point(p.X * Wide, p.Y * High);
